@@ -1,4 +1,5 @@
-"""Ready-to-run MCP tool templates: web search, TTS, knowledge research, database.
+"""Ready-to-run MCP tool templates: web search, TTS, knowledge research, database/SQL,
+calculator, weather, Python interpreter, Jira, SAP, and CRM.
 
 Import these directly (``pip install agentx-kit``) or let the scaffolder wire
 them into a generated project's own MCP server. Each ``register_*`` function
@@ -7,12 +8,12 @@ server from a selection of them by name::
 
     from agentx.tools.mcp_server import build_mcp_server
 
-    mcp = build_mcp_server(name="my-tools", tools=["web_search", "database"])
+    mcp = build_mcp_server(name="my-tools", tools=["web_search", "database", "calculator"])
     mcp.run()
 
-Every tool degrades gracefully: missing optional dependencies or unreadable
-inputs produce a diagnostic string/dict instead of raising, so an LLM caller
-can recover instead of crashing the server.
+Every tool degrades gracefully: missing optional dependencies, missing
+credentials, or unreadable inputs produce a diagnostic string/dict instead of
+raising, so an LLM caller can recover instead of crashing the server.
 """
 from __future__ import annotations
 
@@ -33,11 +34,20 @@ __all__ = [
     "register_tts",
     "register_knowledge_research",
     "register_database",
+    "register_calculator",
+    "register_weather",
+    "register_python_interpreter",
+    "register_jira",
+    "register_sap",
+    "register_crm",
     "register_examples",
 ]
 
 # Single source of truth for the wizard / connector / generator choices.
-AVAILABLE_MCP_TOOLS = ("web_search", "tts", "knowledge_research", "database")
+AVAILABLE_MCP_TOOLS = (
+    "web_search", "tts", "knowledge_research", "database",
+    "calculator", "weather", "python_interpreter", "jira", "sap", "crm",
+)
 
 _READ_ONLY_SQL = re.compile(r"^\s*(SELECT|EXPLAIN|PRAGMA\s+table_info)\b", re.IGNORECASE)
 _SQL_ROW_LIMIT = 200
@@ -52,6 +62,20 @@ def _require_fastmcp():
             "    pip install 'agentx-kit[connector]'   # or: pip install fastmcp"
         ) from exc
     return FastMCP
+
+
+def _require_sqlalchemy():
+    try:
+        import sqlalchemy
+    except ImportError as exc:
+        raise RuntimeError(
+            "Generic SQL (db_url) needs SQLAlchemy. Install it with:\n"
+            "    pip install 'agentx-kit[sql]'   # or: pip install sqlalchemy <your-driver>"
+        ) from exc
+    return sqlalchemy
+
+
+_STACKED_STATEMENT = re.compile(r";\s*\S")  # a ';' followed by more (non-whitespace) SQL
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -177,24 +201,56 @@ def register_knowledge_research(mcp, root: str | Path = "./knowledge") -> None:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Database (read-only SQL)
+# Database / SQL (read-only)
 # ──────────────────────────────────────────────────────────────────────────────
 
-def register_database(mcp, db_path: str | Path = "./data.db") -> None:
-    """Add a ``run_sql`` tool: read-only SQLite queries with a row cap.
+def _run_sql_sqlalchemy(db_url: str, query: str) -> dict:
+    try:
+        sqlalchemy = _require_sqlalchemy()
+        engine = sqlalchemy.create_engine(db_url)
+        with engine.connect() as conn:
+            result = conn.execute(sqlalchemy.text(query))
+            rows = [dict(r._mapping) for r in result.fetchmany(_SQL_ROW_LIMIT)]
+        return {"ok": True, "rows": rows, "row_count": len(rows), "truncated": len(rows) == _SQL_ROW_LIMIT}
+    except Exception as exc:  # noqa: BLE001 - surface any missing-dep/driver/connection error as a diagnostic
+        return {"ok": False, "error": str(exc)}
+
+
+def _list_tables_sqlalchemy(db_url: str) -> list[str]:
+    try:
+        sqlalchemy = _require_sqlalchemy()
+        engine = sqlalchemy.create_engine(db_url)
+        return sorted(sqlalchemy.inspect(engine).get_table_names())
+    except Exception as exc:  # noqa: BLE001
+        return [f"error: {exc}"]
+
+
+def register_database(mcp, db_path: str | Path = "./data.db", db_url: str | None = None) -> None:
+    """Add ``run_sql``/``list_tables`` tools: read-only SQL queries with a row cap.
 
     Only ``SELECT`` / ``EXPLAIN`` / ``PRAGMA table_info`` statements are
-    allowed — anything else (INSERT/UPDATE/DELETE/DROP/ATTACH/…) is rejected
-    before it reaches sqlite3. For Postgres/MySQL, replace the ``sqlite3.connect``
-    call with your driver of choice; the guard/shape stay the same.
+    allowed, and stacked statements (a ``;`` followed by more SQL) are
+    rejected — anything else (INSERT/UPDATE/DELETE/DROP/ATTACH/…) never
+    reaches the database.
+
+    By default queries run against the local SQLite file at ``db_path``. Pass
+    ``db_url`` (a SQLAlchemy connection string, e.g.
+    ``"postgresql://user:pass@host/db"``) to query Postgres/MySQL/any other
+    SQLAlchemy-supported backend instead — requires ``pip install
+    'agentx-kit[sql]'`` plus the relevant driver (``psycopg2``, ``pymysql``, …).
     """
     path = Path(db_path)
 
     @mcp.tool()
     def run_sql(query: str) -> dict:
         """Run a read-only SQL query against the project database; returns rows as JSON."""
-        if not _READ_ONLY_SQL.match(query or ""):
+        query = query or ""
+        if not _READ_ONLY_SQL.match(query):
             return {"ok": False, "error": "Only SELECT/EXPLAIN/PRAGMA table_info statements are allowed."}
+        if _STACKED_STATEMENT.search(query):
+            return {"ok": False, "error": "Only a single SQL statement is allowed."}
+        if db_url:
+            return _run_sql_sqlalchemy(db_url, query)
         if not path.exists():
             return {"ok": False, "error": f"Database not found: {path}"}
         try:
@@ -213,6 +269,8 @@ def register_database(mcp, db_path: str | Path = "./data.db") -> None:
     @mcp.tool()
     def list_tables() -> list[str]:
         """List table names in the project database."""
+        if db_url:
+            return _list_tables_sqlalchemy(db_url)
         if not path.exists():
             return []
         conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
@@ -221,6 +279,120 @@ def register_database(mcp, db_path: str | Path = "./data.db") -> None:
             return [r[0] for r in cur.fetchall()]
         finally:
             conn.close()
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Calculator
+# ──────────────────────────────────────────────────────────────────────────────
+
+def register_calculator(mcp) -> None:
+    """Add a ``calculate`` tool: safe arithmetic via ``agentx.tools.builtin.calculate``."""
+    from .builtin import calculate as _calculate
+
+    @mcp.tool()
+    def calculate(expression: str) -> dict:
+        """Evaluate an arithmetic expression (+ - * / // % ** sqrt sin cos log pow abs)."""
+        return _calculate(expression)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Weather
+# ──────────────────────────────────────────────────────────────────────────────
+
+def register_weather(mcp) -> None:
+    """Add a ``get_weather`` tool backed by ``agentx.tools.builtin.get_weather`` (Open-Meteo, keyless)."""
+    from .builtin import get_weather as _get_weather
+
+    @mcp.tool()
+    def get_weather(location: str) -> dict:
+        """Get current weather (temperature, wind, conditions) for a place name."""
+        return _get_weather(location)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Python interpreter
+# ──────────────────────────────────────────────────────────────────────────────
+
+def register_python_interpreter(mcp, timeout: float = 5.0) -> None:
+    """Add a ``run_python`` tool: executes code in an isolated subprocess.
+
+    See ``agentx.tools.python_repl`` for the safety model — this is process
+    isolation (stripped env, scratch cwd, wall-clock timeout), not a security
+    sandbox. Only enable for trusted users or an already-sandboxed deployment.
+    """
+    from .python_repl import run_python as _run_python
+
+    @mcp.tool()
+    def run_python(code: str) -> dict:
+        """Run Python code in an isolated subprocess; returns stdout/stderr/returncode."""
+        return _run_python(code, timeout=timeout)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Jira
+# ──────────────────────────────────────────────────────────────────────────────
+
+def register_jira(mcp) -> None:
+    """Add Jira tools backed by ``agentx.tools.connectors`` (Jira Cloud REST API v3).
+
+    Requires ``JIRA_BASE_URL``/``JIRA_EMAIL``/``JIRA_API_TOKEN`` env vars.
+    """
+    from .connectors import jira_create_issue, jira_get_issue, jira_search
+
+    @mcp.tool()
+    def jira_search_issues(jql: str, max_results: int = 10) -> dict:
+        """Search Jira issues by JQL; returns matching issue keys/summaries/status."""
+        return jira_search(jql, max_results=max_results)
+
+    @mcp.tool()
+    def jira_get(key: str) -> dict:
+        """Fetch a single Jira issue by key (e.g. 'PROJ-123')."""
+        return jira_get_issue(key)
+
+    @mcp.tool()
+    def jira_create(project_key: str, summary: str, description: str = "", issue_type: str = "Task") -> dict:
+        """Create a Jira issue in the given project; returns the new issue key."""
+        return jira_create_issue(project_key, summary, description=description, issue_type=issue_type)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# SAP
+# ──────────────────────────────────────────────────────────────────────────────
+
+def register_sap(mcp) -> None:
+    """Add an ``sap_query`` tool: generic read-only OData access to SAP services.
+
+    Requires ``SAP_ODATA_BASE_URL`` plus ``SAP_ODATA_TOKEN`` or
+    ``SAP_ODATA_USERNAME``/``SAP_ODATA_PASSWORD``.
+    """
+    from .connectors import sap_odata_query
+
+    @mcp.tool()
+    def sap_query(entity_set: str, query: str = "") -> dict:
+        """Query an SAP OData entity set (e.g. 'Products'); returns matching records."""
+        return sap_odata_query(entity_set, query=query)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# CRM
+# ──────────────────────────────────────────────────────────────────────────────
+
+def register_crm(mcp) -> None:
+    """Add CRM tools backed by ``agentx.tools.connectors`` (HubSpot CRM API v3).
+
+    Requires the ``HUBSPOT_ACCESS_TOKEN`` env var.
+    """
+    from .connectors import crm_create_contact, crm_search_contacts
+
+    @mcp.tool()
+    def crm_search(query: str) -> dict:
+        """Search CRM contacts by free-text query (name/email)."""
+        return crm_search_contacts(query)
+
+    @mcp.tool()
+    def crm_create_contact_tool(email: str, firstname: str = "", lastname: str = "") -> dict:
+        """Create a new CRM contact."""
+        return crm_create_contact(email, firstname=firstname, lastname=lastname)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -246,6 +418,12 @@ _REGISTRARS: dict[str, Callable] = {
     "tts": register_tts,
     "knowledge_research": register_knowledge_research,
     "database": register_database,
+    "calculator": register_calculator,
+    "weather": register_weather,
+    "python_interpreter": register_python_interpreter,
+    "jira": register_jira,
+    "sap": register_sap,
+    "crm": register_crm,
 }
 
 
@@ -254,7 +432,9 @@ def build_mcp_server(
     tools: list[str] | tuple[str, ...] = AVAILABLE_MCP_TOOLS,
     knowledge_root: str | Path = "./knowledge",
     db_path: str | Path = "./data.db",
+    db_url: str | None = None,
     tts_backend: str = "auto",
+    python_timeout: float = 5.0,
     include_examples: bool = False,
 ):
     """Build a ``FastMCP`` server exposing the selected built-in tools.
@@ -263,8 +443,11 @@ def build_mcp_server(
         name: Server name shown to MCP clients.
         tools: Subset of ``AVAILABLE_MCP_TOOLS`` to register.
         knowledge_root: Folder scanned by the ``knowledge_research`` tool.
-        db_path: SQLite file queried by the ``database`` tool.
+        db_path: SQLite file queried by the ``database`` tool (used when ``db_url`` is unset).
+        db_url: SQLAlchemy connection string for the ``database`` tool (Postgres/MySQL/…);
+            takes precedence over ``db_path`` when set.
         tts_backend: Backend for the ``tts`` tool ("auto", "edge", "openai", "pyttsx3").
+        python_timeout: Wall-clock seconds before ``python_interpreter`` kills its subprocess.
         include_examples: Also register the example resource + prompt.
     """
     FastMCP = _require_fastmcp()
@@ -278,9 +461,11 @@ def build_mcp_server(
         if tool_name == "knowledge_research":
             register_knowledge_research(mcp, root=knowledge_root)
         elif tool_name == "database":
-            register_database(mcp, db_path=db_path)
+            register_database(mcp, db_path=db_path, db_url=db_url)
         elif tool_name == "tts":
             register_tts(mcp, backend=tts_backend)
+        elif tool_name == "python_interpreter":
+            register_python_interpreter(mcp, timeout=python_timeout)
         else:
             _REGISTRARS[tool_name](mcp)
 
