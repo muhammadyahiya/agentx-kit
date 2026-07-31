@@ -73,6 +73,26 @@ def split_statements(cypher_text: str) -> list[str]:
     return statements
 
 
+def describe_schema() -> str:
+    """Render the graph schema as text for LLM prompt injection.
+
+    Used both as NL2Cypher context (``graph_retrieve``'s prompt) and as the ``{graph_schema}``
+    slot in the GraphRAG system prompt (``agent.py``) — one rendering, so the two can't drift.
+    """
+    return (
+        "Nodes:\n"
+        f"  (:{CHUNK_LABEL} {{chunk_id, page_number, section, heading, source_document, text, embedding}})\n"
+        f"  (:{ENTITY_LABEL} {{entity_id, name, type, description}}) — may carry an additional "
+        f"label from {list(ENTITY_TYPES)} or another extractor-provided type\n"
+        "Relationships:\n"
+        f"  (:{CHUNK_LABEL})-[:{MENTIONS}]->(:{ENTITY_LABEL})\n"
+        f"  (:{ENTITY_LABEL})-[:{LINKS_TO}]->(:{CHUNK_LABEL})\n"
+        f"  (:{ENTITY_LABEL})-[:{RELATED_TO}]->(:{ENTITY_LABEL})\n"
+        f"  (:{ENTITY_LABEL})-[:{DEFINED_BY}]->(:{ENTITY_LABEL})\n"
+        f"  (:{ENTITY_LABEL})-[:{DEPENDS_ON}]->(:{ENTITY_LABEL})\n"
+    )
+
+
 def apply_schema(store: Neo4jGraphStore, *, vector_dimensions: int = 384) -> list[str]:
     """Apply the GraphRAG schema (constraints + indexes) to ``store``'s database.
 
