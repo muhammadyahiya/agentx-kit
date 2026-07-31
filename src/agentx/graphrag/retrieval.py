@@ -32,6 +32,7 @@ from pydantic import BaseModel
 from ..providers import get_chat_model
 from ..structured import structured_model
 from .config import GraphRAGConfig
+from .observability import opik_track
 from .schema import describe_schema
 from .store import Neo4jGraphStore
 
@@ -135,6 +136,7 @@ def _keyword_intent(query: str) -> Intent:
     return "vector"
 
 
+@opik_track(name="vector_retrieve")
 def vector_retrieve(
     query: str, *, store: Neo4jGraphStore, embeddings: Any, top_k: int = 5,
 ) -> list[VectorHit]:
@@ -169,6 +171,7 @@ def _is_read_only_cypher(cypher: str) -> bool:
     return bool(cypher) and not _WRITE_KEYWORDS_RE.search(cypher)
 
 
+@opik_track(name="graph_retrieve")
 def graph_retrieve(
     query: str,
     *,
@@ -208,6 +211,7 @@ def graph_retrieve(
     return GraphPath(cypher=cypher, records=records)
 
 
+@opik_track(name="hybrid_retrieve")
 def hybrid_retrieve(
     query: str,
     *,

@@ -11,6 +11,7 @@ from .agent import GRAPHRAG_SYSTEM_PROMPT, GraphRAGAgent, GraphRAGAnswer
 from .config import GraphRAGConfig, Neo4jSettings, get_neo4j_settings, reset_neo4j_settings
 from .entities import ExtractedEntity, ExtractedRelationship, ExtractionResult, extract_entities
 from .ingest import IngestResult, ingest_directory, ingest_files, ingest_texts
+from .observability import opik_track, score_answer
 from .retrieval import (
     GraphPath,
     Intent,
@@ -66,4 +67,6 @@ __all__ = [
     "GraphRAGAgent",
     "GraphRAGAnswer",
     "GRAPHRAG_SYSTEM_PROMPT",
+    "opik_track",
+    "score_answer",
 ]

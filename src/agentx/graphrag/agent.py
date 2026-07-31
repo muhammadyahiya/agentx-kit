@@ -30,8 +30,10 @@ from typing import Any, TypedDict
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from ..memory.store import ConversationMemory
+from ..observability import get_callbacks
 from ..providers import get_chat_model
 from .config import GraphRAGConfig
+from .observability import score_answer
 from .retrieval import GraphPath, Intent, RetrievalContext, VectorHit, retrieve
 from .schema import describe_schema
 from .store import Neo4jGraphStore
@@ -73,6 +75,7 @@ class _AgentState(TypedDict):
     query: str
     context: RetrievalContext | None
     answer: str
+    rendered_context: str
 
 
 @dataclass
@@ -82,6 +85,7 @@ class GraphRAGAnswer:
     intent: Intent
     vector_hits: list[VectorHit]
     graph_path: GraphPath | None
+    scores: dict[str, float | None]
 
 
 def _render_vector_context(hits: list[VectorHit]) -> str:
@@ -118,6 +122,7 @@ class GraphRAGAgent:
         model: str | None = None,
         system_prompt: str = GRAPHRAG_SYSTEM_PROMPT,
         memory: ConversationMemory | None = None,
+        score_responses: bool = True,
     ) -> None:
         self._store = store
         self._embeddings = embeddings
@@ -126,6 +131,7 @@ class GraphRAGAgent:
         self._model = model
         self._system_prompt = system_prompt
         self._memory = memory
+        self._score_responses = score_responses
         self._graph = self._build_graph()
 
     @classmethod
@@ -167,10 +173,10 @@ class GraphRAGAgent:
 
         def node_generate(state: _AgentState) -> dict:
             context = state["context"]
+            vector_text = _render_vector_context(context.vector_hits if context else [])
+            graph_text = _render_graph_context(context.graph_path if context else None)
             system = self._system_prompt.format(
-                graph_schema=describe_schema(),
-                vector_context=_render_vector_context(context.vector_hits if context else []),
-                graph_context=_render_graph_context(context.graph_path if context else None),
+                graph_schema=describe_schema(), vector_context=vector_text, graph_context=graph_text,
             )
             messages: list[Any] = [SystemMessage(content=system)]
             if self._memory is not None:
@@ -178,8 +184,13 @@ class GraphRAGAgent:
                     cls_ = HumanMessage if turn["role"] == "user" else AIMessage
                     messages.append(cls_(content=turn["content"]))
             messages.append(HumanMessage(content=state["query"]))
-            response = get_chat_model(self._provider, self._model).invoke(messages)
-            return {"answer": str(getattr(response, "content", response) or "")}
+            response = get_chat_model(self._provider, self._model).invoke(
+                messages, config={"callbacks": get_callbacks()}
+            )
+            return {
+                "answer": str(getattr(response, "content", response) or ""),
+                "rendered_context": f"{vector_text}\n\n{graph_text}",
+            }
 
         graph = StateGraph(_AgentState)
         graph.add_node("retrieve", node_retrieve)
@@ -191,12 +202,14 @@ class GraphRAGAgent:
 
     def ask(self, query: str) -> GraphRAGAnswer:
         """Answer ``query`` — runs retrieve -> generate and returns the cited context alongside it."""
-        result = self._graph.invoke({"query": query, "context": None, "answer": ""})
+        result = self._graph.invoke({"query": query, "context": None, "answer": "", "rendered_context": ""})
         return self._to_answer(query, result)
 
     async def aask(self, query: str) -> GraphRAGAnswer:
         """Async counterpart of :meth:`ask`."""
-        result = await self._graph.ainvoke({"query": query, "context": None, "answer": ""})
+        result = await self._graph.ainvoke(
+            {"query": query, "context": None, "answer": "", "rendered_context": ""}
+        )
         return self._to_answer(query, result)
 
     def _to_answer(self, query: str, result: dict) -> GraphRAGAnswer:
@@ -205,10 +218,16 @@ class GraphRAGAgent:
         if self._memory is not None:
             self._memory.add_user(query)
             self._memory.add_ai(answer)
+        scores = (
+            score_answer(query, answer, result.get("rendered_context", ""))
+            if self._score_responses
+            else dict.fromkeys(("answer_relevance", "context_precision", "hallucination"))
+        )
         return GraphRAGAnswer(
             query=query,
             answer=answer,
             intent=context.intent,
             vector_hits=context.vector_hits,
             graph_path=context.graph_path,
+            scores=scores,
         )
