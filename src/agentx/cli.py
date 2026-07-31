@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import typer
+from pydantic import ValidationError
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -25,6 +26,20 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 console = Console()
+
+# Upper bound on agents in non-interactive (`--yes`) mode. The interactive
+# wizard already clamps to 10; this stops `--agents 100000` from rendering
+# hundreds of thousands of files unbounded.
+_MAX_YES_AGENTS = 20
+
+
+def _format_validation_error(exc: ValidationError) -> str:
+    """Render a pydantic ValidationError as a compact, CLI-friendly one-liner."""
+    parts = []
+    for err in exc.errors():
+        loc = ".".join(str(p) for p in err.get("loc", ())) or "value"
+        parts.append(f"{loc}: {err.get('msg', 'invalid')}")
+    return "; ".join(parts)
 
 
 @app.command()
@@ -619,28 +634,40 @@ def new(
             raise typer.BadParameter(str(exc)) from exc
         if rag_backend not in ("vector", "graph"):
             raise typer.BadParameter(f"--rag-backend must be 'vector' or 'graph' (got {rag_backend!r})")
+        n_agents = max(1, min(agents, _MAX_YES_AGENTS))
+        if agents > _MAX_YES_AGENTS:
+            console.print(
+                f"[yellow]--agents {agents} exceeds the {_MAX_YES_AGENTS} cap for "
+                f"non-interactive mode; using {_MAX_YES_AGENTS}.[/]"
+            )
         agent_specs = []
-        for i in range(max(1, agents)):
-            a_name = f"agent_{i+1}" if agents > 1 else "assistant"
+        for i in range(n_agents):
+            a_name = f"agent_{i+1}" if n_agents > 1 else "assistant"
             # The --prompt/--role/--goal flags configure the first agent.
             if i == 0:
                 agent_specs.append(AgentSpec(name=a_name, role=role, goal=goal, system_prompt=prompt))
             else:
                 agent_specs.append(AgentSpec(name=a_name))
-        spec = ProjectSpec(
-            name=name or "my-agent", framework=framework, provider=provider, model=model,
-            agents=agent_specs, orchestration=orchestration, agent_mode=agent_mode,
-            deep_planning=deep_planning, deep_filesystem=deep_filesystem, deep_reflection=deep_reflection,
-            use_rag=rag, rag_backend=rag_backend, memory=memory, use_mcp=mcp,
-            mcp_tools=[t.strip() for t in mcp_tools.split(",") if t.strip()],
-            use_skills=skills,
-            use_subagents=subagents, use_voice=voice, streamlit=streamlit, claw=claw,
-            domain=domain, problem_statement=problem,
-            prompt_style="custom" if prompt else "default",
-            observability=observability, guardrails=guardrails, serve=serve,
-            docker=docker, ci=ci, evals=evals,
-            create_venv=not no_venv, run_sync=sync,
-        )
+        try:
+            spec = ProjectSpec(
+                name=name or "my-agent", framework=framework, provider=provider, model=model,
+                agents=agent_specs, orchestration=orchestration, agent_mode=agent_mode,
+                deep_planning=deep_planning, deep_filesystem=deep_filesystem, deep_reflection=deep_reflection,
+                use_rag=rag, rag_backend=rag_backend, memory=memory, use_mcp=mcp,
+                mcp_tools=[t.strip() for t in mcp_tools.split(",") if t.strip()],
+                use_skills=skills,
+                use_subagents=subagents, use_voice=voice, streamlit=streamlit, claw=claw,
+                domain=domain, problem_statement=problem,
+                prompt_style="custom" if prompt else "default",
+                observability=observability, guardrails=guardrails, serve=serve,
+                docker=docker, ci=ci, evals=evals,
+                create_venv=not no_venv, run_sync=sync,
+            )
+        except ValidationError as exc:
+            # Turn pydantic's field-validation errors (bad --framework/--agent-mode/
+            # --memory/--orchestration/--mcp-tools/…) into a clean CLI message
+            # instead of dumping a raw traceback.
+            raise typer.BadParameter(_format_validation_error(exc)) from exc
         if enterprise:
             spec.enable_enterprise()
     else:

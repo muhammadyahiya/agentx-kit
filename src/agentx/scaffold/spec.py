@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 Framework = Literal["langgraph", "crewai"]
 MemoryMode = Literal["none", "short", "long", "both"]
@@ -164,3 +164,26 @@ class ProjectSpec(BaseModel):
         if not v:
             raise ValueError("name must not be empty or whitespace-only")
         return v
+
+    @model_validator(mode="after")
+    def _validate_agents(self) -> "ProjectSpec":
+        """Reject empty and name-colliding agent lists.
+
+        Agent names become file/module names (``nodes/<name>.py``) and node-
+        registry keys via :func:`to_snake`, so two agents whose names slugify to
+        the same value (``"Research Bot"`` and ``"research-bot"`` → ``research_bot``)
+        would silently collapse to one node while the manifest/graph still count
+        both — a silently-wrong project. Fail fast instead, and require at least
+        one agent (generation dereferences ``agents[0]``).
+        """
+        if not self.agents:
+            raise ValueError("a project needs at least one agent")
+        slugs = [a.name for a in self.agents]  # already snake-cased by AgentSpec
+        dupes = sorted({s for s in slugs if slugs.count(s) > 1})
+        if dupes:
+            raise ValueError(
+                f"agent names must be unique after normalization; these collide: {dupes}. "
+                "Rename the agents (e.g. 'Research Bot' and 'research-bot' both become "
+                "'research_bot')."
+            )
+        return self

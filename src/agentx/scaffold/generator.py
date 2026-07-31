@@ -155,10 +155,15 @@ def _extras(spec: ProjectSpec) -> list[str]:
             extras.add("faiss")
 
     order = ["langgraph", "crewai", "openai", "azure", "openrouter", "anthropic",
-             "google", "vertex", "bedrock", "groq", "ollama", "huggingface",
+             "google", "vertex", "bedrock", "groq", "ollama", "mistral", "huggingface",
              "cohere", "voyage", "rag", "faiss", "graphrag", "opik", "mcp",
              "observability", "server", "voice", "streamlit"]
-    return [e for e in order if e in extras]
+    # Emit ordered extras first, then any extra not in `order` (sorted, so the
+    # output stays deterministic). The trailing clause is a safety net: a new
+    # provider/feature extra that nobody remembered to add to `order` must never
+    # be silently dropped from the generated pyproject — that ships a project
+    # whose LLM/feature deps are missing, with no error at generation time.
+    return [e for e in order if e in extras] + sorted(extras - set(order))
 
 
 def _context(spec: ProjectSpec) -> dict:
@@ -437,11 +442,26 @@ def generate_project(spec: ProjectSpec, target_dir: str | Path, overwrite: bool 
         staged_written.append(prompts_store.write_prompts(staging, spec))
         staged_written.append(_write_manifest(staging, spec))
 
-        # Atomic swap: move staging → target. If target exists (overwrite=True),
-        # remove it first.
+        # Swap staging → target. When overwriting, rename the existing target
+        # aside first and only delete it once the new tree is in place, so a
+        # failure mid-swap never destroys the user's existing project without a
+        # replacement (the old `rmtree` then `move` order had exactly that
+        # data-loss window).
         if target.exists():
-            shutil.rmtree(target)
-        shutil.move(str(staging), str(target))
+            import os as _os
+
+            backup = target.with_name(f"{target.name}.bak-{_os.getpid()}")
+            _os.replace(target, backup)          # atomic rename on the same fs
+            try:
+                shutil.move(str(staging), str(target))
+            except Exception:
+                if target.exists():
+                    shutil.rmtree(target, ignore_errors=True)
+                _os.replace(backup, target)      # restore the original
+                raise
+            shutil.rmtree(backup, ignore_errors=True)
+        else:
+            shutil.move(str(staging), str(target))
     except Exception:
         # Clean up the incomplete staging directory on any failure.
         if staging.exists():
