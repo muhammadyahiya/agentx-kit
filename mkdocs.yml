@@ -127,9 +127,11 @@ nav:
       - Response caching: features/caching.md
       - Enterprise pack: features/enterprise.md
       - Azure AI platform: features/azure.md
+      - Azure identity bootstrap: features/azure-bootstrap.md
   - Package usage (Python API): library-usage.md
   - Release notes:
       - Overview: releases/index.md
+      - v1.5.0: releases/1.5.0.md
       - v1.4.0: releases/1.4.0.md
       - v1.1.0: releases/1.1.0.md
       - v1.0.0: releases/1.0.0.md

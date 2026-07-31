@@ -17,6 +17,13 @@ and credentials (Managed Identity or a connection string).
 | `agentx azure plan <file>` | Print the steps a config would wire — no Azure calls |
 | `agentx azure deploy <file>` | Deploy a pipeline (`--execute` to actually wire it up; plan-only by default) |
 | `agentx azure destroy <name>` | Delete a Container App (confirms first; `--yes` to skip) |
+| `agentx azure whoami` | Verify `az login` and print your tenant / identity |
+| `agentx azure bootstrap <project>` | Bootstrap a least-privilege identity (plan-only; `--execute` to provision) |
+| `agentx azure bootstrap-destroy <project>` | Tear down a bootstrapped identity (app registration, optionally the resource group) |
+
+See [Azure identity bootstrap](../features/azure-bootstrap.md) for the full
+walkthrough of `whoami` / `bootstrap` — the least-privilege identity primitive,
+its guardrails, and the optimumai-powered provisioning DAG.
 
 ## Examples
 
