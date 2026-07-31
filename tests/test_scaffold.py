@@ -245,7 +245,8 @@ def test_effective_mcp_tools_defaults_and_disabled():
     assert disabled.effective_mcp_tools == []
 
     default_all = _spec(use_mcp=True, mcp_tools=[])
-    assert set(default_all.effective_mcp_tools) == {"web_search", "tts", "knowledge_research", "database"}
+    from agentx.tools.mcp_server import AVAILABLE_MCP_TOOLS
+    assert set(default_all.effective_mcp_tools) == set(AVAILABLE_MCP_TOOLS)
 
     subset = _spec(use_mcp=True, mcp_tools=["web_search", "database"])
     assert subset.effective_mcp_tools == ["web_search", "database"]

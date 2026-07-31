@@ -10,8 +10,10 @@ mcp_sdk = pytest.importorskip("mcp", reason="MCP SDK not installed (pip install 
 from agentx.tools.mcp_server import (  # noqa: E402
     AVAILABLE_MCP_TOOLS,
     build_mcp_server,
+    register_calculator,
     register_database,
     register_knowledge_research,
+    register_python_interpreter,
 )
 
 
@@ -38,7 +40,12 @@ def test_build_mcp_server_rejects_unknown_tool():
 def test_build_mcp_server_all_tools_registers_everything():
     mcp = build_mcp_server(name="t", tools=list(AVAILABLE_MCP_TOOLS))
     names = _tool_names(mcp)
-    for expected in ("web_search", "fetch_url", "text_to_speech", "knowledge_search", "run_sql", "list_tables"):
+    for expected in (
+        "web_search", "fetch_url", "text_to_speech", "knowledge_search", "run_sql", "list_tables",
+        "calculate", "get_weather", "run_python",
+        "jira_search_issues", "jira_get", "jira_create",
+        "sap_query", "crm_search", "crm_create_contact_tool",
+    ):
         assert expected in names
 
 
@@ -97,3 +104,53 @@ def test_knowledge_search_empty_dir_returns_message(tmp_path):
 
     text = _call(mcp, "knowledge_search", {"query": "anything", "top_k": 3})
     assert "No documents found" in text
+
+
+def test_database_tool_db_url_sqlalchemy_backend(tmp_path):
+    pytest.importorskip("sqlalchemy", reason="SQLAlchemy not installed (pip install 'agentx-kit[sql]')")
+
+    db_path = tmp_path / "t.db"
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, name TEXT)")
+    conn.execute("INSERT INTO items(name) VALUES ('widget')")
+    conn.commit()
+    conn.close()
+
+    from mcp.server.fastmcp import FastMCP
+
+    mcp = FastMCP("db-url-test")
+    register_database(mcp, db_url=f"sqlite:///{db_path}")
+
+    ok_result = json.loads(_call(mcp, "run_sql", {"query": "SELECT * FROM items"}))
+    assert ok_result["ok"] is True
+    assert ok_result["rows"] == [{"id": 1, "name": "widget"}]
+
+    stacked = json.loads(_call(mcp, "run_sql", {"query": "SELECT 1; DROP TABLE items"}))
+    assert stacked["ok"] is False
+
+    tables = _call(mcp, "list_tables", {})
+    assert "items" in tables
+
+
+def test_calculator_tool_evaluates_and_rejects():
+    from mcp.server.fastmcp import FastMCP
+
+    mcp = FastMCP("calc-test")
+    register_calculator(mcp)
+
+    ok = json.loads(_call(mcp, "calculate", {"expression": "2 + 3 * 4"}))
+    assert ok == {"ok": True, "result": 14}
+
+    bad = json.loads(_call(mcp, "calculate", {"expression": "__import__('os')"}))
+    assert bad["ok"] is False
+
+
+def test_python_interpreter_tool_runs_code():
+    from mcp.server.fastmcp import FastMCP
+
+    mcp = FastMCP("py-test")
+    register_python_interpreter(mcp, timeout=5.0)
+
+    result = json.loads(_call(mcp, "run_python", {"code": "print(2 + 2)"}))
+    assert result["ok"] is True
+    assert result["stdout"].strip() == "4"

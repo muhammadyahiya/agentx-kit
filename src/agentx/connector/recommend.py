@@ -46,8 +46,8 @@ def _role_for(text: str) -> str:
 def _infer_mcp_tools(text: str) -> list[str]:
     """Guess which built-in MCP server tools fit the problem statement.
 
-    Falls back to all four (the scaffolder's default) when nothing matches, so
-    the generated server is still useful out of the box.
+    Falls back to all built-in tools (the scaffolder's default) when nothing
+    matches, so the generated server is still useful out of the box.
     """
     from ..tools.mcp_server import AVAILABLE_MCP_TOOLS
 
@@ -60,6 +60,18 @@ def _infer_mcp_tools(text: str) -> list[str]:
         picked.append("knowledge_research")
     if _has(text, "database", "sql", "query", "records", "rows", "table"):
         picked.append("database")
+    if _has(text, "calculate", "calculator", "arithmetic", "compute", "math"):
+        picked.append("calculator")
+    if _has(text, "weather", "forecast", "temperature"):
+        picked.append("weather")
+    if _has(text, "run code", "execute python", "code interpreter", "python script", "data analysis script"):
+        picked.append("python_interpreter")
+    if _has(text, "jira", "issue tracker", "ticket tracking", "sprint"):
+        picked.append("jira")
+    if _has(text, "sap", "erp", "odata"):
+        picked.append("sap")
+    if _has(text, "crm", "hubspot", "contacts", "leads"):
+        picked.append("crm")
     return picked or list(AVAILABLE_MCP_TOOLS)
 
 

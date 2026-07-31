@@ -576,8 +576,9 @@ def new(
     mcp: bool = typer.Option(False, help="Include MCP tools (with --yes)."),
     mcp_tools: str = typer.Option(
         "", "--mcp-tools",
-        help="Comma-separated subset of web_search,tts,knowledge_research,database for your own "
-             "MCP server (with --yes + --mcp; blank = all four).",
+        help="Comma-separated subset of web_search,tts,knowledge_research,database,calculator,"
+             "weather,python_interpreter,jira,sap,crm for your own MCP server "
+             "(with --yes + --mcp; blank = all of them).",
     ),
     skills: bool = typer.Option(False, help="Include skills registry (with --yes)."),
     subagents: bool = typer.Option(False, help="Attach sub-agents/swarm (with --yes)."),

@@ -46,10 +46,17 @@ _MEMORY = [
     ("Both", "both"),
 ]
 _MCP_TOOLS = [
-    ("Web search  — DuckDuckGo search + safe URL fetch", "web_search"),
-    ("Text-to-speech  — edge-tts / OpenAI / pyttsx3", "tts"),
-    ("Knowledge research  — keyword search over ./knowledge docs", "knowledge_research"),
-    ("Database  — read-only SQL over a local SQLite file", "database"),
+    # (label, value, checked-by-default)
+    ("Web search  — DuckDuckGo search + safe URL fetch", "web_search", True),
+    ("Text-to-speech  — edge-tts / OpenAI / pyttsx3", "tts", True),
+    ("Knowledge research  — keyword search over ./knowledge docs", "knowledge_research", True),
+    ("Database / SQL  — read-only SQL over SQLite or any SQLAlchemy backend", "database", True),
+    ("Calculator  — safe arithmetic, no eval", "calculator", True),
+    ("Weather  — current conditions via Open-Meteo (keyless)", "weather", True),
+    ("Python interpreter  — runs code in an isolated subprocess (not a full sandbox)", "python_interpreter", False),
+    ("Jira  — search/get/create issues (needs JIRA_BASE_URL/JIRA_EMAIL/JIRA_API_TOKEN)", "jira", False),
+    ("SAP  — generic OData query (needs SAP_ODATA_BASE_URL + credentials)", "sap", False),
+    ("CRM  — HubSpot contacts search/create (needs HUBSPOT_ACCESS_TOKEN)", "crm", False),
 ]
 _ORCHESTRATION = [
     (
@@ -173,7 +180,10 @@ def run_wizard(name: str | None = None) -> ProjectSpec | None:
     if use_mcp:
         mcp_tools = questionary.checkbox(
             "  Which built-in MCP tools should your own server expose?",
-            choices=[questionary.Choice(title=label, value=value, checked=True) for label, value in _MCP_TOOLS],
+            choices=[
+                questionary.Choice(title=label, value=value, checked=checked)
+                for label, value, checked in _MCP_TOOLS
+            ],
         ).ask() or []
     use_skills = questionary.confirm("Add a skills registry?", default=False).ask()
 

@@ -61,6 +61,12 @@ async def main() -> int:
             print("\n▶ text_to_speech('Hello from AgentX-Kit')")
             print(_extract(await session.call_tool("text_to_speech", {"text": "Hello from AgentX-Kit"})))
 
+            print("\n▶ calculate('sqrt(16) + 2 ** 5')")
+            print(_extract(await session.call_tool("calculate", {"expression": "sqrt(16) + 2 ** 5"})))
+
+            print("\n▶ get_weather('Berlin')")
+            print(_extract(await session.call_tool("get_weather", {"location": "Berlin"})))
+
             resources = await session.list_resources()
             print("\n▶ resources:", [str(r.uri) for r in resources.resources])
             prompts = await session.list_prompts()
