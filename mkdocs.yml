@@ -104,6 +104,7 @@ nav:
       - new: cli/new.md
       - graph: cli/graph.md
       - validate: cli/validate.md
+      - doctor: cli/doctor.md
       - upgrade: cli/upgrade.md
       - flow: cli/flow.md
       - rag: cli/rag.md
