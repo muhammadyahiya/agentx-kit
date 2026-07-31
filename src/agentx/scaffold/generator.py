@@ -60,6 +60,27 @@ _CREWAI_FILES: list[tuple[str, str]] = [
 ]
 
 
+def _apply_graphrag_prompt(spec: ProjectSpec) -> None:
+    """Seed the first agent's system prompt with the GraphRAG template when rag_backend='graph'.
+
+    Same "only if the agent has no explicit prompt" rule as ``_apply_domain`` — a domain prompt
+    (if one was already applied) or a user-supplied prompt always wins; this is just the default
+    persona for a graph-backed agent that hasn't been told to be anything else. The seeded prompt
+    keeps its ``{graph_schema}``/``{vector_context}``/``{graph_context}`` slots intact (filled in
+    at runtime by ``GraphRAGAgent`` — see ``utils/graph_rag.py``), and remains user-editable via
+    ``prompts.json`` / ``agentx prompt set`` same as any other agent prompt.
+    """
+    if not (spec.use_rag and spec.rag_backend == "graph"):
+        return
+    first = spec.agents[0] if spec.agents else None
+    if first is not None and not (first.system_prompt or "").strip():
+        from ..graphrag import GRAPHRAG_SYSTEM_PROMPT
+
+        first.system_prompt = GRAPHRAG_SYSTEM_PROMPT
+        if first.role in ("", "Helpful Assistant", "Assistant"):
+            first.role = "Knowledge-Graph-Augmented Research Assistant"
+
+
 def _apply_domain(spec: ProjectSpec):
     """Infer (or look up) a domain and tailor the first agent + features in place.
 
@@ -102,7 +123,12 @@ def _extras(spec: ProjectSpec) -> list[str]:
     extras = {get_spec(spec.provider).extra}
     extras.add("langgraph" if spec.framework == "langgraph" else "crewai")
     if spec.use_rag:
-        extras.add("rag")
+        if spec.rag_backend == "graph":
+            extras.add("graphrag")
+            if spec.observability:
+                extras.add("opik")
+        else:
+            extras.add("rag")
     if spec.use_mcp:
         extras.add("mcp")
         if "tts" in spec.effective_mcp_tools:
@@ -117,21 +143,21 @@ def _extras(spec: ProjectSpec) -> list[str]:
         extras.add("streamlit")
     # Deterministic order for reproducible pyproject output.
     if spec.use_rag:
-        # Add embedding provider extra when explicitly set
+        # Embedding provider is needed by both backends (graph's vector leg embeds too).
         if spec.embedding_provider in {"huggingface", "hf"}:
             extras.add("huggingface")
         elif spec.embedding_provider == "cohere":
             extras.add("cohere")
         elif spec.embedding_provider == "voyage":
             extras.add("voyage")
-        # Add FAISS extra when selected
-        if spec.vector_store == "faiss":
+        # FAISS is a vector-backend-only concept — Graph RAG uses Neo4j's own vector index.
+        if spec.rag_backend == "vector" and spec.vector_store == "faiss":
             extras.add("faiss")
 
     order = ["langgraph", "crewai", "openai", "azure", "openrouter", "anthropic",
              "google", "vertex", "bedrock", "groq", "ollama", "huggingface",
-             "cohere", "voyage", "rag", "faiss", "mcp", "observability", "server",
-             "voice", "streamlit"]
+             "cohere", "voyage", "rag", "faiss", "graphrag", "opik", "mcp",
+             "observability", "server", "voice", "streamlit"]
     return [e for e in order if e in extras]
 
 
@@ -170,8 +196,12 @@ def _conditional_files(spec: ProjectSpec) -> list[tuple[str, str]]:
     plan += _LANGGRAPH_FILES if spec.framework == "langgraph" else _CREWAI_FILES
     if spec.use_rag:
         plan.append(("pkg/utils/embeddings.py.j2", "src/{pkg}/utils/embeddings.py"))
-        plan.append(("pkg/utils/rag.py.j2", "src/{pkg}/utils/rag.py"))
-        plan.append(("pkg/utils/retriever.py.j2", "src/{pkg}/utils/retriever.py"))
+        if spec.rag_backend == "graph":
+            plan.append(("pkg/utils/graph_rag.py.j2", "src/{pkg}/utils/graph_rag.py"))
+            plan.append(("pkg/utils/graph_retriever.py.j2", "src/{pkg}/utils/graph_retriever.py"))
+        else:
+            plan.append(("pkg/utils/rag.py.j2", "src/{pkg}/utils/rag.py"))
+            plan.append(("pkg/utils/retriever.py.j2", "src/{pkg}/utils/retriever.py"))
     if spec.use_voice:
         plan.append(("pkg/libs/voice.py.j2", "src/{pkg}/libs/voice.py"))
     if spec.needs_memory:
@@ -303,7 +333,8 @@ def _write_manifest(target: Path, spec: ProjectSpec) -> Path:
         "orchestration": spec.orchestration,
         "features": {
             "rag": spec.use_rag,
-            "vector_store": spec.vector_store if spec.use_rag else None,
+            "rag_backend": spec.rag_backend if spec.use_rag else None,
+            "vector_store": spec.vector_store if (spec.use_rag and spec.rag_backend == "vector") else None,
             "embedding_provider": spec.embedding_provider if spec.use_rag else None,
             "agent_mode": spec.agent_mode,
             "deep_planning": spec.deep_planning if spec.agent_mode == "deep" else None,
@@ -353,6 +384,8 @@ def generate_project(spec: ProjectSpec, target_dir: str | Path, overwrite: bool 
 
     # Tailor the first agent + features to an inferred/explicit domain (mutates spec).
     domain = _apply_domain(spec)
+    # Seed the GraphRAG persona (only if no domain claimed the prompt slot first).
+    _apply_graphrag_prompt(spec)
 
     env = _env()
     ctx = _context(spec)

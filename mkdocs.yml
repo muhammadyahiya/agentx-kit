@@ -120,6 +120,7 @@ nav:
       - Prompt dashboard: features/dashboard.md
       - MCP connector: features/mcp-connector.md
       - MCP tool templates: features/mcp-tools.md
+      - Loop Engineering: features/loop.md
       - Deep agents: features/deep-agents.md
       - Flow — code as a DAG: features/flow-dag.md
       - Editor & assistant integrations: features/editor-integrations.md

@@ -14,6 +14,7 @@ Env:
   AGENTX_TELEMETRY=false          # global kill-switch (also OTEL_SDK_DISABLED=true)
   OTEL_EXPORTER_OTLP_ENDPOINT=... # send OTel spans here (Phoenix/Tempo/etc.)
   LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY [/ LANGFUSE_HOST]
+  OPIK_API_KEY (Opik Cloud) or OPIK_URL_OVERRIDE (self-hosted, e.g. http://localhost:5173/api)
 """
 from __future__ import annotations
 
@@ -98,6 +99,29 @@ def langfuse_callbacks() -> list:
         return []
 
 
+def opik_callbacks() -> list:
+    """Return [Opik ``OpikTracer``] if Opik is installed + configured.
+
+    Configured means either Opik Cloud (``OPIK_API_KEY`` set) or a self-hosted instance
+    (``OPIK_URL_OVERRIDE`` set, e.g. ``http://localhost:5173/api`` for the local Docker Compose
+    deployment) — either is sufficient; Opik itself resolves the rest of its config from these.
+    """
+    if not telemetry_enabled():
+        return []
+    if not (os.getenv("OPIK_API_KEY") or os.getenv("OPIK_URL_OVERRIDE")):
+        return []
+    try:
+        from opik.integrations.langchain import OpikTracer
+
+        return [OpikTracer()]
+    except ImportError:
+        logger.info("Opik not installed; `pip install 'agentx-kit[opik]'` to enable.")
+        return []
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Opik tracer init failed: %s", exc)
+        return []
+
+
 def get_callbacks() -> list:
     """LangChain callbacks to pass via ``config={'callbacks': get_callbacks()}``."""
-    return langfuse_callbacks()
+    return langfuse_callbacks() + opik_callbacks()

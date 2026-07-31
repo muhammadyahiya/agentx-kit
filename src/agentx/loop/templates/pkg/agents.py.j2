@@ -1,0 +1,16 @@
+"""Agent wiring for {{ name }}.
+
+The maker/checker/triage prompts live in ``prompts/`` (``maker.md``,
+``checker.md``, ``triage.md``) and are loaded by the default agents built from
+``CONFIG``. Edit those prompts to shape behaviour; only drop down to custom
+agent functions here if you need logic the prompts cannot express.
+
+The checker runs on ``{{ checker_model }}`` — deliberately different from the
+maker's ``{{ maker_model }}`` so its blind spots don't overlap.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+# Prompt directory the LoopEngine reads (overrides the packaged defaults).
+PROMPTS_DIR = str(Path(__file__).resolve().parents[2] / "prompts")

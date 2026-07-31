@@ -1,0 +1,24 @@
+"""The {{ name }} loop — evidence → triage → maker → checker → gate → state.
+
+``engine`` is the wired ``LoopEngine``; ``agentx loop run`` (or ``main()`` in
+``cli.py``) drives it. Every line separating the engine from ``while True`` is
+marked ``# LOOP:`` inside ``agentx.loop.engine``.
+"""
+from __future__ import annotations
+
+from agentx.loop import LoopEngine
+
+from .agents import PROMPTS_DIR
+from .config import CONFIG
+from .tools import gather_evidence
+
+engine = LoopEngine(CONFIG, prompts_dir=PROMPTS_DIR)
+
+# LOOP: evidence first — a number not gathered here is a hallucination.
+engine.evidence(gather_evidence)
+
+
+@engine.on_escalate
+def _escalate(state, history):
+    """Called when the loop exhausts its attempts without an APPROVE."""
+    print(f"[{CONFIG.name}] ESCALATION — no approval. Last runs: {history[-3:]}")

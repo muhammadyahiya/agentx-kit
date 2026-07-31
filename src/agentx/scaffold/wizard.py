@@ -8,7 +8,7 @@ from __future__ import annotations
 import questionary
 
 from ..providers import all_specs, get_spec
-from .spec import AgentSpec, ProjectSpec, VectorStoreBackend
+from .spec import AgentSpec, ProjectSpec, RagBackend, VectorStoreBackend
 
 _FRAMEWORKS = [
     ("LangGraph (LangChain)", "langgraph"),
@@ -19,6 +19,10 @@ _AGENT_MODES = [
     ("Autonomous  — goal-directed agent that plans and acts independently", "autonomous"),
     ("Research  — multi-step web research with citations and report generation", "research"),
     ("Deep  — planning (todo-list), filesystem, sub-agent delegation, optional reflection", "deep"),
+]
+_RAG_BACKENDS = [
+    ("Vector  — embeddings + a vector store (Chroma/FAISS/memory) (default)", "vector"),
+    ("Graph   — Neo4j knowledge graph + vector hybrid, multi-hop entity reasoning", "graph"),
 ]
 _VECTOR_STORES = [
     ("Chroma  — persistent, server-less, easy setup (default)", "chroma"),
@@ -143,20 +147,33 @@ def run_wizard(name: str | None = None) -> ProjectSpec | None:
     # Capabilities — one by one
     use_rag = questionary.confirm("Add a RAG module (knowledge base)?", default=False).ask()
 
+    rag_backend: RagBackend = "vector"
     vector_store: VectorStoreBackend = "chroma"
     embedding_provider: str = ""
     if use_rag:
         questionary.print("\nRAG settings:", style="bold fg:cyan")
-        vector_store = _select(
-            "  Vector store backend:", _VECTOR_STORES, "chroma"
-        ) or "chroma"
-        embedding_provider = _select(
-            "  Embedding provider:", _EMBEDDING_PROVIDERS, ""
-        ) or ""
-        questionary.print(
-            "  Tip: upload documents later with:  agentx rag upload <file> --project ./",
-            style="dim",
-        )
+        rag_backend = _select(
+            "  Retrieval backend:", _RAG_BACKENDS, "vector"
+        ) or "vector"
+        if rag_backend == "graph":
+            questionary.print(
+                "  Graph RAG needs Neo4j (local Docker or AuraDB) — see NEO4J_* in .env.example.",
+                style="dim",
+            )
+            embedding_provider = _select(
+                "  Embedding provider:", _EMBEDDING_PROVIDERS, ""
+            ) or ""
+        else:
+            vector_store = _select(
+                "  Vector store backend:", _VECTOR_STORES, "chroma"
+            ) or "chroma"
+            embedding_provider = _select(
+                "  Embedding provider:", _EMBEDDING_PROVIDERS, ""
+            ) or ""
+            questionary.print(
+                "  Tip: upload documents later with:  agentx rag upload <file> --project ./",
+                style="dim",
+            )
     memory = _select("Agent memory:", _MEMORY, "none")
     use_mcp = questionary.confirm("Integrate MCP tools?", default=False).ask()
     mcp_tools: list[str] = []
@@ -234,6 +251,7 @@ def run_wizard(name: str | None = None) -> ProjectSpec | None:
         orchestration=orchestration,
         agent_mode=agent_mode,
         use_rag=bool(use_rag),
+        rag_backend=rag_backend,
         vector_store=vector_store,
         embedding_provider=embedding_provider,
         memory=memory or "none",

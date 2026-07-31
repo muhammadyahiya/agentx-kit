@@ -569,6 +569,7 @@ def new(
     role: str = typer.Option("Helpful Assistant", help="Role for the first agent (with --yes)."),
     goal: str = typer.Option("Help the user accomplish their task accurately.", help="Goal for the first agent (with --yes)."),
     rag: bool = typer.Option(False, help="Include RAG (with --yes)."),
+    rag_backend: str = typer.Option("vector", "--rag-backend", help="vector|graph — retrieval backend when --rag is set (with --yes)."),
     domain: str = typer.Option("", "--domain", help="Domain seed: '' auto-infer, 'none' generic, or legal|medical|finance|support|devops|research."),
     problem: str = typer.Option("", "--problem", help="Problem statement — used to infer the domain."),
     memory: str = typer.Option("none", help="none|short|long|both (with --yes)."),
@@ -616,6 +617,8 @@ def new(
             get_spec(provider)
         except KeyError as exc:
             raise typer.BadParameter(str(exc)) from exc
+        if rag_backend not in ("vector", "graph"):
+            raise typer.BadParameter(f"--rag-backend must be 'vector' or 'graph' (got {rag_backend!r})")
         agent_specs = []
         for i in range(max(1, agents)):
             a_name = f"agent_{i+1}" if agents > 1 else "assistant"
@@ -628,7 +631,7 @@ def new(
             name=name or "my-agent", framework=framework, provider=provider, model=model,
             agents=agent_specs, orchestration=orchestration, agent_mode=agent_mode,
             deep_planning=deep_planning, deep_filesystem=deep_filesystem, deep_reflection=deep_reflection,
-            use_rag=rag, memory=memory, use_mcp=mcp,
+            use_rag=rag, rag_backend=rag_backend, memory=memory, use_mcp=mcp,
             mcp_tools=[t.strip() for t in mcp_tools.split(",") if t.strip()],
             use_skills=skills,
             use_subagents=subagents, use_voice=voice, streamlit=streamlit, claw=claw,
@@ -1150,6 +1153,13 @@ def agent_deep(
 from .azure.cli import azure_app  # noqa: E402
 
 app.add_typer(azure_app, name="azure")
+
+# --------------------------------------------------------------------------- #
+# `agentx loop …` — Loop Engineering: bounded, verified, stateful agent loops
+# --------------------------------------------------------------------------- #
+from .loop.cli import loop_app  # noqa: E402
+
+app.add_typer(loop_app, name="loop")
 
 
 if __name__ == "__main__":

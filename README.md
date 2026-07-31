@@ -331,6 +331,42 @@ uv run my-bot-mcp-server                        # run your generated MCP server
 uv run python -m my_bot.mcp.client_demo          # sample client
 ```
 
+## 🔁 Loop Engineering (`agentx loop`)
+Design systems that **prompt agents**, not one-shot prompts: a bounded, verified,
+stateful loop — `evidence → triage → maker → adversarial checker → gate → state`.
+An **independent verifier** (a *different* model from the maker, so blind spots
+don't overlap) is the correctness guarantee; the run is hard-capped by a token
+budget and **always escalates** if it exhausts its attempts.
+
+```bash
+pip install "agentx-kit[loop]"
+
+agentx loop new --yes --pattern equity-research --name my-loop
+cd my-loop
+agentx loop run --naive     # baseline: no evidence, no checker → it hallucinates
+agentx loop run             # the real loop: grounded + verified
+agentx loop audit --suggest # 7-principle readiness score
+agentx loop deploy --target github-actions
+```
+
+Five rules the framework enforces: **checker ≠ maker model** (`LoopConfig` raises
+otherwise), **evidence before any LLM call**, **state survives the process**
+(`STATE.md` + `run-log.jsonl`), **budget is a hard cap**, and **escalation always
+fires**. Built-in patterns: `equity-research`, `daily-triage`, `pr-babysitter`,
+`ci-sweeper`, `goal-driven`. See [docs/features/loop.md](docs/features/loop.md).
+
+```python
+from agentx.loop import LoopEngine, LoopConfig
+
+engine = LoopEngine(LoopConfig(name="research",
+    maker_model="claude-sonnet-4-6", checker_model="claude-haiku-4-5"))
+
+@engine.evidence
+def gather(subject): return {"price": 189.5}   # tools only — no LLM
+
+engine.run(["AAPL"])
+```
+
 ## 🧠 Deep agents (planning · filesystem · sub-agents · reflection)
 AgentX-Kit ships the same primitives behind LangChain's `deepagents` and
 Claude Code's own coding harness — usable directly as a library, via the CLI,
@@ -600,6 +636,7 @@ See [docs/features/azure.md](docs/features/azure.md) for credential resolution, 
 | `crewai` | `crewai` | CrewAI crews |
 | `rag` | `langchain-community`, `chromadb` | RAG |
 | `mcp` | `langchain-mcp-adapters`, `mcp` | MCP client tools + built-in MCP server templates |
+| `loop` | `pyyaml`, `apscheduler`, `watchdog` | Loop Engineering (`agentx loop`) |
 | `sql` | `sqlalchemy` | generic SQL for the `database` tool's `db_url` option (Postgres/MySQL/…; bring your own driver) |
 | `observability` | `opentelemetry-*`, `openinference-*` | tracing |
 | `server` | `fastapi`, `uvicorn` | serving; also powers `agentx flow --serve` |
