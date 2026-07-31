@@ -11,7 +11,8 @@ from __future__ import annotations
 from functools import lru_cache
 
 from agentx.tools import make_web_search_tool
-{% if spec.use_rag %}from .retriever import get_knowledge_tool
+{% if spec.use_rag and spec.rag_backend == "graph" %}from .graph_retriever import get_graphrag_tool
+{% elif spec.use_rag %}from .retriever import get_knowledge_tool
 {% endif %}
 {% if spec.use_mcp %}from agentx.tools import load_mcp_tools
 
@@ -25,7 +26,9 @@ from ..config import PROJECT_ROOT
 def get_tools() -> tuple:
     """Return the (cached, immutable) tool list available to the agent(s)."""
     tools = [make_web_search_tool()]
-{% if spec.use_rag %}
+{% if spec.use_rag and spec.rag_backend == "graph" %}
+    tools.append(get_graphrag_tool())
+{% elif spec.use_rag %}
     tools.append(get_knowledge_tool())
 {% endif %}
 {% if spec.use_mcp %}
@@ -64,7 +67,7 @@ def get_subagent_tools() -> tuple:
             "You answer strictly from the knowledge base. If the answer is not "
             "present, say so. Cite the passages you used."
         ),
-        tools=[get_knowledge_tool()],
+        tools=[{% if spec.rag_backend == "graph" %}get_graphrag_tool(){% else %}get_knowledge_tool(){% endif %}],
     )
     subs.append(knowledge)
 {% endif %}

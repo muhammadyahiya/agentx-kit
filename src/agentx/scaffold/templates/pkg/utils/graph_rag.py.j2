@@ -1,0 +1,84 @@
+"""GraphRAG for {{ spec.slug }} — Neo4j knowledge graph + vector hybrid retrieval.
+
+Configure the connection via NEO4J_URI / NEO4J_USERNAME / NEO4J_PASSWORD / NEO4J_DATABASE in
+``.env`` — a local ``docker run -p 7687:7687 -p 7474:7474 neo4j:5`` works for development; swap
+the URI to Neo4j AuraDB's ``neo4j+s://...databases.neo4j.io`` for production (same driver
+protocol, no code change needed).
+
+Ingestion is deliberate, not automatic: entity extraction runs an LLM call per chunk, so
+re-running it on every process start would silently repeat that cost. Drop files into
+``knowledge/`` then run this once (and again whenever you add documents)::
+
+    uv run python -m {{ pkg }}.utils.graph_rag
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from agentx.graphrag import GraphRAGAgent, IngestResult, Neo4jGraphStore, apply_schema, ingest_directory
+from agentx.rag.embeddings import get_embeddings
+
+from ..config import PROJECT_ROOT
+from .embeddings import get_embedding_config
+
+logger = logging.getLogger(__name__)
+
+_KNOWLEDGE_DIR = PROJECT_ROOT / "knowledge"
+
+_store: Neo4jGraphStore | None = None
+_agent: GraphRAGAgent | None = None
+_embeddings: Any = None
+
+
+def get_store() -> Neo4jGraphStore:
+    """Return the singleton ``Neo4jGraphStore``, applying the schema on first call."""
+    global _store
+    if _store is None:
+        _store = Neo4jGraphStore()
+        apply_schema(_store)
+        logger.info("Connected to Neo4j and applied the GraphRAG schema.")
+    return _store
+
+
+def _resolve_embeddings() -> Any:
+    """The SAME embeddings instance is used to ingest and to query — the vector index's
+    dimension is fixed at ingest time, so a mismatch here would silently break vector/hybrid
+    queries. ``None`` only when no embedding provider is available at all (graph-only queries
+    still work without one; vector/hybrid ones need it — see agentx.graphrag.retrieval)."""
+    global _embeddings
+    if _embeddings is None:
+        _embeddings = get_embeddings(get_embedding_config())
+    return _embeddings
+
+
+def get_graphrag_agent() -> GraphRAGAgent:
+    """Return the singleton ``GraphRAGAgent``, building it on first call."""
+    global _agent
+    if _agent is None:
+        _agent = GraphRAGAgent.create(
+            store=get_store(), embeddings=_resolve_embeddings(),
+            provider="{{ spec.provider }}", model="{{ model }}",
+        )
+    return _agent
+
+
+def ingest_knowledge() -> IngestResult:
+    """Ingest every file under ``knowledge/`` into the graph. Safe to re-run (MERGE-based)."""
+    if not _KNOWLEDGE_DIR.exists() or not any(_KNOWLEDGE_DIR.rglob("*")):
+        logger.warning("knowledge/ is empty — add documents before ingesting.")
+        return IngestResult(0, 0, 0)
+    result = ingest_directory(_KNOWLEDGE_DIR, store=get_store(), embeddings=_resolve_embeddings())
+    logger.info(
+        "Ingested %d chunk(s), %d entitie(s), %d relationship(s) from knowledge/.",
+        result.chunks_ingested, result.entities_ingested, result.relationships_ingested,
+    )
+    return result
+
+
+__all__ = ["get_store", "get_graphrag_agent", "ingest_knowledge"]
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    ingest_knowledge()

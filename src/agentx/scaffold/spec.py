@@ -15,6 +15,7 @@ Framework = Literal["langgraph", "crewai"]
 MemoryMode = Literal["none", "short", "long", "both"]
 PromptStyle = Literal["default", "custom"]
 VectorStoreBackend = Literal["chroma", "faiss", "memory"]
+RagBackend = Literal["vector", "graph"]
 AgentMode = Literal["chat", "autonomous", "research", "deep"]
 
 # How multiple agents are wired together (LangGraph only; CrewAI always uses sequential crew).
@@ -57,6 +58,7 @@ class ProjectSpec(BaseModel):
     # How agents are connected (only meaningful when len(agents) > 1 and framework == langgraph).
     orchestration: OrchestrationMode = "supervisor"
     use_rag: bool = False
+    rag_backend: RagBackend = "vector"   # "vector" (chroma/faiss/memory) | "graph" (Neo4j GraphRAG)
     vector_store: VectorStoreBackend = "chroma"
     embedding_provider: str = ""     # blank → auto-detect (HF local → OpenAI → Ollama)
     agent_mode: AgentMode = "chat"   # chat | autonomous | research | deep
