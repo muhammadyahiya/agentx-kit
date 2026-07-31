@@ -1,0 +1,26 @@
+"""Tests for the {{ name }} loop — mock maker/checker, no network/LLM."""
+from __future__ import annotations
+
+from agentx.loop import Verdict
+
+from {{ pkg }}.loop import engine
+
+
+def test_loop_approves_with_mock_agents(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    engine.evidence(lambda subject: {"ok": True, "subject": subject})
+    engine.maker(lambda evidence, plan, state: "grounded deliverable")
+    engine.checker(lambda output, evidence: Verdict(passed=True, score=95))
+
+    verdict = engine.run_once("demo")
+    assert verdict.passed
+    assert verdict.score == 95
+
+
+def test_loop_escalates_on_exhaustion(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    engine.maker(lambda evidence, plan, state: "weak output")
+    engine.checker(lambda output, evidence: Verdict(passed=False, score=10, violations=["fabricated"]))
+
+    verdict = engine.run_once("demo")
+    assert not verdict.passed

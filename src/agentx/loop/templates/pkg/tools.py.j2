@@ -1,0 +1,26 @@
+"""Evidence gathering for {{ name }} — tools only, no LLM.
+
+``gather_evidence(subject)`` must return a structured dict of *only* the facts
+the maker may cite. A number that is not in this table is a hallucination by
+definition; the checker will reject it. Return
+``{"ok": False, "error": ...}`` on missing config instead of raising.
+"""
+from __future__ import annotations
+
+{% if pattern %}
+# This project was scaffolded from the '{{ pattern }}' pattern; its evidence
+# gatherer is reused below. Replace it with your own as needed.
+from agentx.loop.patterns.{{ pattern.replace('-', '_') }} import fetch_evidence as _pattern_evidence
+
+
+def gather_evidence(subject: str | None) -> dict:
+    """Gather structured evidence for ``subject`` (delegates to the {{ pattern }} pattern)."""
+    return _pattern_evidence(subject)
+{% else %}
+def gather_evidence(subject: str | None) -> dict:
+    """Gather structured evidence for ``subject``. Fill this in with real tool calls."""
+    if not subject:
+        return {"ok": False, "error": "no subject provided"}
+    # TODO: call your APIs / DB / search here and return a flat, typed table.
+    return {"ok": True, "subject": subject, "facts": {}}
+{% endif %}

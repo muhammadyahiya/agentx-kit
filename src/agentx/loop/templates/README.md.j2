@@ -1,0 +1,33 @@
+# {{ name }}
+
+{{ purpose }}
+
+A **loop**: `evidence → triage → maker → adversarial checker → gate → state`,
+bounded by retries and a token budget, with an independent verifier
+(`{{ checker_model }}`, different from the maker `{{ maker_model }}`) as the
+correctness guarantee. Autonomy tier: **{{ autonomy_tier }}**.
+
+## Run it
+
+```bash
+cp .env.example .env      # add provider + tool credentials
+uv venv && uv sync
+
+uv run agentx loop run --evidence   # see the raw evidence (no LLM)
+uv run agentx loop run --naive      # the baseline: no evidence, no checker (hallucinates)
+uv run agentx loop run              # the real loop
+uv run agentx loop status           # STATE.md + history
+uv run agentx loop audit            # 7-principle readiness score
+```
+
+## Files
+
+| File | Owns |
+|---|---|
+| `LOOP.md` | The contract: purpose, budget, gate, guardrails, autonomy tier. |
+| `src/{{ pkg }}/tools.py` | Evidence gathering only — external calls → a structured table. |
+| `src/{{ pkg }}/agents.py` | Maker + checker prompt wiring (prompts live in `prompts/`). |
+| `src/{{ pkg }}/loop.py` | The `LoopEngine`, wired with the evidence function. |
+| `src/{{ pkg }}/config.py` | The `LoopConfig` knobs. |
+| `.loop/` | `STATE.json` + `run-log.jsonl` (state that survives the process). |
+| `artifacts/` | Loop output (safe to delete). |

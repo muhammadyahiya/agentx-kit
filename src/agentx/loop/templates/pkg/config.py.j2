@@ -1,0 +1,29 @@
+"""LoopConfig for {{ name }} — every human-decided knob in one place.
+
+Loaded from ``LOOP.md`` so the contract and the code never drift; edit LOOP.md
+and this picks it up. Falls back to inline defaults if LOOP.md is absent.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from agentx.loop import LoopConfig
+
+_LOOP_MD = Path(__file__).resolve().parents[2] / "LOOP.md"
+
+
+def load_config() -> LoopConfig:
+    if _LOOP_MD.exists():
+        return LoopConfig.from_loop_md(str(_LOOP_MD))
+    return LoopConfig(
+        name="{{ name }}",
+        purpose="{{ purpose }}",
+        maker_model="{{ maker_model }}",
+        checker_model="{{ checker_model }}",
+        autonomy_tier="{{ autonomy_tier }}",
+        max_attempts={{ max_attempts }},
+        min_verifier_score={{ min_verifier_score }},
+    )
+
+
+CONFIG = load_config()

@@ -1,0 +1,21 @@
+"""Thin CLI for {{ name }}: ``{{ slug }} [SUBJECT ...]`` runs the loop.
+
+You can also use the built-in group from anywhere in this project:
+``agentx loop run`` / ``agentx loop status`` / ``agentx loop audit``.
+"""
+from __future__ import annotations
+
+import sys
+
+from .loop import engine
+
+
+def main() -> None:
+    subjects = sys.argv[1:] or None
+    verdicts = engine.run(subjects)
+    approved = sum(1 for v in verdicts if v.passed)
+    print(f"{approved}/{len(verdicts)} approved")
+
+
+if __name__ == "__main__":
+    main()
