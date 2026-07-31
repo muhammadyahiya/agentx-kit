@@ -58,6 +58,11 @@ docx = ["python-docx>=1.1.0"]
 # ---- Frameworks / capabilities ----
 langgraph = ["langgraph>=0.2.0", "langchain>=0.3.0"]
 crewai = ["crewai>=0.70.0,<1.0.0"]
+# ---- Durable persistence (LangGraph checkpointers) ----
+# memory (the default) needs nothing extra; these back the sqlite/postgres
+# options of `agentx new --persistence …`.
+checkpoint-sqlite = ["langgraph-checkpoint-sqlite>=2.0.0"]
+checkpoint-postgres = ["langgraph-checkpoint-postgres>=2.0.0", "psycopg[binary]>=3.2.0"]
 rag = ["langchain-community>=0.3.0", "langchain-text-splitters>=0.3.0", "chromadb>=0.5.0"]
 mcp = ["langchain-mcp-adapters>=0.1.0", "mcp>=1.2.0"]
 # ---- Generic SQL for the `database` MCP tool's db_url option (Postgres/MySQL/…) ----

@@ -1,0 +1,63 @@
+"""Checkpointer factory for {{ spec.slug }} — where conversation state lives.
+
+A LangGraph checkpointer snapshots graph state after every node, keyed by the
+``thread_id`` you pass in ``config``. That is what lets a conversation resume
+across turns (and, for durable backends, across process restarts).
+
+This project uses the **{{ spec.persistence }}** backend:
+{% if spec.persistence == "memory" %}
+  * ``memory`` — an in-process ``MemorySaver``. Fast and dependency-free, but
+    **all state is lost when the process exits**. Development only. Switch to
+    sqlite/postgres (regenerate with ``--persistence sqlite``) for durability.
+{% elif spec.persistence == "sqlite" %}
+  * ``sqlite`` — a ``SqliteSaver`` writing to ``{{ '{settings.checkpoint_db}' }}``.
+    State survives restarts on a single instance.
+    ⚠️  In a container the SQLite file lives on the ephemeral filesystem — a pod
+    restart is then equivalent to ``memory``. Mount it on a persistent volume,
+    or use ``--persistence postgres`` for multi-instance / production.
+{% else %}
+  * ``postgres`` — a ``PostgresSaver`` (production): survives restarts, supports
+    multiple instances sharing one thread store, and gives crash recovery.
+{% endif %}
+
+``get_checkpointer()`` is a module-level singleton so every ``build_graph``
+variant shares one saver (and one connection).
+"""
+from __future__ import annotations
+
+from functools import lru_cache
+
+from ..config import settings
+
+
+@lru_cache(maxsize=1)
+def get_checkpointer():
+    """Return the configured checkpointer (constructed once, then cached)."""
+{% if spec.persistence == "memory" %}
+    from langgraph.checkpoint.memory import MemorySaver
+
+    return MemorySaver()
+{% elif spec.persistence == "sqlite" %}
+    import sqlite3
+
+    from langgraph.checkpoint.sqlite import SqliteSaver
+
+    # check_same_thread=False: the async graph may touch the connection from a
+    # worker thread. SqliteSaver serializes its own writes, so this is safe.
+    conn = sqlite3.connect(settings.checkpoint_db, check_same_thread=False)
+    saver = SqliteSaver(conn)
+    saver.setup()  # idempotent: creates the checkpoint tables on first run
+    return saver
+{% else %}
+    from langgraph.checkpoint.postgres import PostgresSaver
+    from psycopg import Connection
+
+    # A long-lived autocommit connection (not the from_conn_string context
+    # manager) so the singleton saver outlives any single request.
+    conn = Connection.connect(
+        settings.checkpoint_postgres_url, autocommit=True, prepare_threshold=0
+    )
+    saver = PostgresSaver(conn)
+    saver.setup()  # idempotent: creates the checkpoint tables if absent
+    return saver
+{% endif %}

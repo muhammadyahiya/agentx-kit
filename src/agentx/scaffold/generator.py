@@ -47,6 +47,7 @@ _LANGGRAPH_FILES: list[tuple[str, str]] = [
     ("pkg/state/__init__.py.j2", "src/{pkg}/state/__init__.py"),
     ("pkg/utils/tools.py.j2", "src/{pkg}/utils/tools.py"),
     ("pkg/libs/agent_factory.py.j2", "src/{pkg}/libs/agent_factory.py"),
+    ("pkg/libs/checkpointer.py.j2", "src/{pkg}/libs/checkpointer.py"),
     ("pkg/nodes/__init__.py.j2", "src/{pkg}/nodes/__init__.py"),
     ("pkg/graph.py.j2", "src/{pkg}/graph.py"),
 ]
@@ -135,6 +136,13 @@ def _extras(spec: ProjectSpec) -> list[str]:
             extras.add("voice")
     if spec.observability:
         extras.add("observability")
+    # Durable checkpointer backends pull in the matching langgraph saver package
+    # (CrewAI has no checkpointer, so this is langgraph-only in practice).
+    if spec.framework == "langgraph":
+        if spec.persistence == "sqlite":
+            extras.add("checkpoint-sqlite")
+        elif spec.persistence == "postgres":
+            extras.add("checkpoint-postgres")
     if spec.serve:
         extras.add("server")
     if spec.use_voice:
@@ -157,6 +165,7 @@ def _extras(spec: ProjectSpec) -> list[str]:
     order = ["langgraph", "crewai", "openai", "azure", "openrouter", "anthropic",
              "google", "vertex", "bedrock", "groq", "ollama", "mistral", "huggingface",
              "cohere", "voyage", "rag", "faiss", "graphrag", "opik", "mcp",
+             "checkpoint-sqlite", "checkpoint-postgres",
              "observability", "server", "voice", "streamlit"]
     # Emit ordered extras first, then any extra not in `order` (sorted, so the
     # output stays deterministic). The trailing clause is a safety net: a new
@@ -342,6 +351,7 @@ def _write_manifest(target: Path, spec: ProjectSpec) -> Path:
             "vector_store": spec.vector_store if (spec.use_rag and spec.rag_backend == "vector") else None,
             "embedding_provider": spec.embedding_provider if spec.use_rag else None,
             "agent_mode": spec.agent_mode,
+            "persistence": spec.persistence,
             "deep_planning": spec.deep_planning if spec.agent_mode == "deep" else None,
             "deep_filesystem": spec.deep_filesystem if spec.agent_mode == "deep" else None,
             "deep_reflection": spec.deep_reflection if spec.agent_mode == "deep" else None,

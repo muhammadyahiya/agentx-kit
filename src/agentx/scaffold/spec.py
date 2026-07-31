@@ -17,6 +17,11 @@ PromptStyle = Literal["default", "custom"]
 VectorStoreBackend = Literal["chroma", "faiss", "memory"]
 RagBackend = Literal["vector", "graph"]
 AgentMode = Literal["chat", "autonomous", "research", "deep"]
+# Where the LangGraph checkpointer persists conversation state:
+#   memory    — in-process MemorySaver (dev only; state is lost on restart)
+#   sqlite    — a local SqliteSaver file (survives restarts; single instance)
+#   postgres  — a PostgresSaver (production: horizontal scale + crash recovery)
+PersistenceBackend = Literal["memory", "sqlite", "postgres"]
 
 # How multiple agents are wired together (LangGraph only; CrewAI always uses sequential crew).
 #   supervisor  — an LLM router decides which worker acts next (dynamic, context-aware)
@@ -62,6 +67,9 @@ class ProjectSpec(BaseModel):
     vector_store: VectorStoreBackend = "chroma"
     embedding_provider: str = ""     # blank → auto-detect (HF local → OpenAI → Ollama)
     agent_mode: AgentMode = "chat"   # chat | autonomous | research | deep
+    # Durable state: which LangGraph checkpointer the generated graph compiles with.
+    # CrewAI has no checkpointer concept, so this only affects LangGraph projects.
+    persistence: PersistenceBackend = "memory"
     # ----- deep agent mode (agent_mode == "deep") -----
     deep_planning: bool = True      # give the agent a write_todos planning tool
     deep_filesystem: bool = True    # give the agent sandboxed read/write/edit/list file tools
@@ -110,6 +118,11 @@ class ProjectSpec(BaseModel):
     @property
     def slug(self) -> str:
         return re.sub(r"[^0-9a-zA-Z]+", "-", self.name.strip().lower()).strip("-") or "app"
+
+    @property
+    def durable(self) -> bool:
+        """True when the graph persists state to disk/DB (not in-process MemorySaver)."""
+        return self.persistence != "memory"
 
     @property
     def needs_memory(self) -> bool:

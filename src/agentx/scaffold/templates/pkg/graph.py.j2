@@ -15,9 +15,9 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
+from .libs.checkpointer import get_checkpointer
 from .state import AgentState
 
 logger = logging.getLogger(__name__)
@@ -38,7 +38,7 @@ def build_graph():
     builder.add_edge(START, "agent")
     builder.add_conditional_edges("agent", tools_condition)
     builder.add_edge("tools", "agent")
-    return builder.compile(checkpointer=MemorySaver())
+    return builder.compile(checkpointer=get_checkpointer())
 {% elif orchestration == "supervisor" %}
 from .nodes import NODES, WORKERS, supervisor
 
@@ -57,7 +57,7 @@ def build_graph():
     )
     for name in WORKERS:
         builder.add_edge(name, "supervisor")
-    return builder.compile(checkpointer=MemorySaver())
+    return builder.compile(checkpointer=get_checkpointer())
 {% elif orchestration == "sequential" %}
 from .nodes import NODES, WORKERS
 
@@ -71,7 +71,7 @@ def build_graph():
     for i in range(len(WORKERS) - 1):
         builder.add_edge(WORKERS[i], WORKERS[i + 1])
     builder.add_edge(WORKERS[-1], END)
-    return builder.compile(checkpointer=MemorySaver())
+    return builder.compile(checkpointer=get_checkpointer())
 {% elif orchestration == "parallel" %}
 from langchain_core.messages import AIMessage
 from langgraph.types import Send
@@ -102,7 +102,7 @@ def build_graph():
     for name in WORKERS:
         builder.add_edge(name, "merge")
     builder.add_edge("merge", END)
-    return builder.compile(checkpointer=MemorySaver())
+    return builder.compile(checkpointer=get_checkpointer())
 {% endif %}
 
 

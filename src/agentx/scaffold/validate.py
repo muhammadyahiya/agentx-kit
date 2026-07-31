@@ -16,6 +16,7 @@ _VALID_FRAMEWORKS = {"langgraph", "crewai"}
 _VALID_AGENT_MODES = {"chat", "autonomous", "research", "deep"}
 _VALID_ORCHESTRATIONS = {"supervisor", "sequential", "parallel"}
 _VALID_MEMORY = {"none", "short", "long", "both"}
+_VALID_PERSISTENCE = {"memory", "sqlite", "postgres"}
 _REQUIRED_TOP_LEVEL_KEYS = ("name", "framework", "provider", "agents", "features", "extras")
 
 
@@ -75,6 +76,9 @@ def validate_manifest(root: Path, manifest: dict) -> list[Finding]:
         memory = features.get("memory")
         if memory is not None and memory not in _VALID_MEMORY:
             findings.append(Finding("warning", f"Unknown features.memory {memory!r} (expected one of {sorted(_VALID_MEMORY)})"))
+        persistence = features.get("persistence")
+        if persistence is not None and persistence not in _VALID_PERSISTENCE:
+            findings.append(Finding("warning", f"Unknown features.persistence {persistence!r} (expected one of {sorted(_VALID_PERSISTENCE)})"))
         findings.extend(_check_mcp_tools(features))
 
     extras = manifest.get("extras")

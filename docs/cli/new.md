@@ -52,6 +52,7 @@ agentx new --yes --name my-bot \
 | `--domain TEXT` | Domain seed: `''` auto-infer, `'none'` generic, or `legal\|medical\|finance\|...` |
 | `--problem TEXT` | Problem statement — used to infer the domain |
 | `--memory TEXT` | `none` \| `short` \| `long` \| `both` (default `none`) |
+| `--persistence TEXT` | `memory` \| `sqlite` \| `postgres` — durable checkpointer (LangGraph; default `memory`) |
 | `--mcp / --no-mcp` | Include MCP tools (default off) |
 | `--mcp-tools TEXT` | Comma-separated subset of `web_search,tts,knowledge_research,database` |
 | `--skills / --no-skills` | Include skills registry (default off) |
