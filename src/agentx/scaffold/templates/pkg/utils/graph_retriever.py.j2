@@ -1,0 +1,26 @@
+"""GraphRAG tool for {{ spec.slug }}.
+
+Wraps the GraphRAG agent (see ``utils/graph_rag.py``) as a LangChain tool — the main agent(s)
+call this the same way a vector-RAG project would call its knowledge-base retriever, but answers
+come back cited and, for relationship questions, as an explicit entity chain.
+"""
+from __future__ import annotations
+
+from langchain_core.tools import tool
+
+from .graph_rag import get_graphrag_agent
+
+
+@tool
+def _graphrag_search(query: str) -> str:
+    """Search the knowledge graph (semantic + multi-hop entity reasoning) and return a cited
+    answer. Use this for questions about the knowledge base, including how things relate."""
+    return get_graphrag_agent().ask(query).answer
+
+
+def get_graphrag_tool():
+    """Return the LangChain tool that queries the GraphRAG agent."""
+    return _graphrag_search
+
+
+__all__ = ["get_graphrag_tool"]
