@@ -76,3 +76,93 @@ def test_destroy_with_yes_calls_remove(monkeypatch):
     result = runner.invoke(azure_app, ["destroy", "processor", "--yes", "--resource-group", "rg-1"])
     assert result.exit_code == 0, result.output
     mock_remove.assert_called_once_with("processor")
+
+
+# ---- bootstrap ----------------------------------------------------------- #
+SUB = "11111111-1111-1111-1111-111111111111"
+
+
+def test_bootstrap_plan_only_lists_steps():
+    result = runner.invoke(
+        azure_app,
+        ["bootstrap", "claims-ai", "-s", SUB, "--github-repo", "org/claims-ai"],
+    )
+    assert result.exit_code == 0, result.output
+    assert "federated-credential" in result.output
+    assert "Plan only" in result.output
+    assert "rg-claims-ai" in result.output
+
+
+def test_bootstrap_refuses_owner_role():
+    result = runner.invoke(
+        azure_app,
+        ["bootstrap", "x", "-s", SUB, "--role", "Owner", "--github-repo", "o/r"],
+    )
+    assert result.exit_code == 1
+    assert "Refusing" in result.output
+
+
+def test_bootstrap_federated_requires_repo():
+    result = runner.invoke(azure_app, ["bootstrap", "x", "-s", SUB])
+    assert result.exit_code == 1
+    assert "github_repo" in result.output
+
+
+def test_bootstrap_bad_mode_rejected():
+    result = runner.invoke(azure_app, ["bootstrap", "x", "-s", SUB, "--mode", "nope"])
+    assert result.exit_code == 1
+
+
+def test_bootstrap_plan_writes_viz(tmp_path):
+    out = tmp_path / "dag.html"
+    result = runner.invoke(
+        azure_app,
+        ["bootstrap", "claims-ai", "-s", SUB, "--github-repo", "o/r", "--viz", str(out)],
+    )
+    assert result.exit_code == 0, result.output
+    assert out.exists()
+
+
+def test_bootstrap_execute_runs_and_writes_env(tmp_path, monkeypatch):
+    """--execute path with the orchestrator's run/write_env stubbed."""
+    from agentx.azure import bootstrap as boot_mod
+
+    env_path = tmp_path / ".env"
+
+    class FakePlan:
+        credential_mode = "federated"
+
+    class FakeResult:
+        app_id = "client-123"
+        role_assignment_id = "/ra/1"
+        plan = FakePlan()
+
+    monkeypatch.setattr(boot_mod.IdentityBootstrap, "run", lambda self, execute=False: FakeResult())
+    monkeypatch.setattr(
+        boot_mod.IdentityBootstrap,
+        "write_env",
+        lambda self, result, path, overwrite=False: env_path,
+    )
+
+    result = runner.invoke(
+        azure_app,
+        ["bootstrap", "claims-ai", "-s", SUB, "--github-repo", "o/r",
+         "--execute", "--env-out", str(env_path)],
+    )
+    assert result.exit_code == 0, result.output
+    assert "Provisioned" in result.output
+    assert "client-123" in result.output
+
+
+def test_whoami_reports_login(monkeypatch):
+    from agentx.azure import bootstrap as boot_mod
+
+    monkeypatch.setattr(
+        boot_mod.IdentityBootstrap,
+        "verify_login",
+        lambda self: boot_mod.LoginInfo(tenant_id="t-1", subscription_id=None, upn="dev@x.com"),
+    )
+    result = runner.invoke(azure_app, ["whoami"])
+    assert result.exit_code == 0, result.output
+    assert "t-1" in result.output
+    assert "dev@x.com" in result.output
