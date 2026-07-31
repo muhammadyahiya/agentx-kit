@@ -1,0 +1,47 @@
+---
+name: {{ name }}
+purpose: >
+  {{ purpose }}
+trigger:
+  type: {{ trigger }}
+  schedule: {% if schedule %}"{{ schedule }}"{% else %}null{% endif %}
+
+done_criteria:
+  - "Criterion 1 — checkable, specific, verifiable"
+  - "Criterion 2 — checkable, specific, verifiable"
+max_attempts: {{ max_attempts }}
+max_tokens_per_run: {{ max_tokens_per_run }}
+pause_at_budget_pct: {{ pause_at_budget_pct }}
+min_verifier_score: {{ min_verifier_score }}
+maker_model: {{ maker_model }}
+checker_model: {{ checker_model }}
+autonomy_tier: {{ autonomy_tier }}
+guardrails:
+  - Never delete production data
+  - Never post to external services without {{ autonomy_tier }} approval
+denylist: []
+memory_strategy: compacting
+escalate_after: 3
+---
+
+## What this loop does
+
+{{ purpose }}
+
+## Evidence sources
+
+What data/APIs `tools.py` fetches. A number not in the evidence is a hallucination
+by definition — the checker will reject any figure it cannot trace here.
+
+## Maker prompt summary
+
+What the implementer is asked to produce per iteration (see `prompts/maker.md`).
+
+## Checker criteria
+
+What the adversarial verifier grades against, and how the score maps to APPROVE
+(≥ {{ min_verifier_score }}) vs REJECT (see `prompts/checker.md`).
+
+## Escalation path
+
+Who/what receives the escalation when the loop exhausts its attempts.

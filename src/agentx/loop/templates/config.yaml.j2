@@ -1,0 +1,13 @@
+# Machine-readable loop config (mirrors LOOP.md front-matter).
+name: {{ name }}
+trigger: {{ trigger }}
+schedule: {% if schedule %}"{{ schedule }}"{% else %}null{% endif %}
+
+autonomy_tier: {{ autonomy_tier }}
+max_attempts: {{ max_attempts }}
+max_tokens_per_run: {{ max_tokens_per_run }}
+pause_at_budget_pct: {{ pause_at_budget_pct }}
+min_verifier_score: {{ min_verifier_score }}
+maker_model: {{ maker_model }}
+checker_model: {{ checker_model }}
+{% if pattern %}pattern: {{ pattern }}{% endif %}

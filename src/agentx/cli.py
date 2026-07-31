@@ -1150,6 +1150,13 @@ from .azure.cli import azure_app  # noqa: E402
 
 app.add_typer(azure_app, name="azure")
 
+# --------------------------------------------------------------------------- #
+# `agentx loop …` — Loop Engineering: bounded, verified, stateful agent loops
+# --------------------------------------------------------------------------- #
+from .loop.cli import loop_app  # noqa: E402
+
+app.add_typer(loop_app, name="loop")
+
 
 if __name__ == "__main__":
     app()
