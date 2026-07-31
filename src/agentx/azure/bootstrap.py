@@ -14,8 +14,11 @@ module makes it one agent-callable call:
 5. **Emit** either a federated (OIDC) credential for CI/CD — the passwordless,
    preferred path — or, only for local dev, a client secret with an explicit
    expiry and a printed warning.
-6. **Write** a ``.env`` the agent / ``azd`` can consume — the secret goes to
-   the file, never to a log line.
+6. **Write** a ``.env`` the agent can consume — the secret goes to the file,
+   never to a log line — and, optionally, an ``azd``-shaped
+   ``.azure/<env>/.env`` via :meth:`IdentityBootstrap.write_azd_env` (federated
+   mode only; azd's own guidance is that its ``.env`` files must never hold
+   secrets).
 
 Everything is plan-first: :meth:`IdentityBootstrap.plan` runs the guardrails
 and returns the ordered steps without touching Azure, and
@@ -480,6 +483,81 @@ class IdentityBootstrap:
         target.write_text(header + "\n".join(lines) + "\n")
         _logger.info("Wrote identity env to %s (%d keys)", target, len(result.env()))
         return target
+
+    def write_azd_env(
+        self,
+        result: BootstrapResult,
+        env_name: str | None = None,
+        *,
+        project_root: str | Path = ".",
+        overwrite: bool = False,
+        set_default: bool = True,
+    ) -> Path:
+        """Write an ``azd``-shaped environment: ``.azure/<env_name>/.env``.
+
+        Matches the layout ``azd env new`` itself creates
+        (``.azure/<env>/.env`` + a top-level ``.azure/config.json`` tracking
+        ``defaultEnvironment``), so ``azd provision`` / ``azd up`` picks this
+        environment up without re-prompting for subscription/location, and a
+        CI job can authenticate as this identity non-interactively::
+
+            azd auth login --client-id $AZURE_CLIENT_ID \\
+                --federated-credential-provider github --tenant-id $AZURE_TENANT_ID
+
+        Refuses ``credential_mode="secret"`` results outright: azd's own
+        guidance is that its ``.env`` files are plain text and must never hold
+        secrets (they're routinely shared, copied, or committed by accident).
+        Use ``credential_mode="federated"`` for anything azd will read, or
+        keep a secret-mode identity to a plain :meth:`write_env` file that
+        stays out of ``.azure/``.
+
+        Only the *specific* keys azd/CI need are written — never
+        ``AZURE_CLIENT_SECRET``. ``defaultEnvironment`` in the top-level
+        ``config.json`` is set only if that file doesn't already name one, so
+        this never silently switches an existing multi-environment project's
+        default.
+        """
+        if result.plan.credential_mode == "secret":
+            raise BootstrapError(
+                "Refusing to write an azd environment for a client-secret identity: "
+                "azd's own .env files are plain text and must never hold secrets. "
+                "Re-run bootstrap with credential_mode='federated', or use "
+                "write_env() for a plain (non-azd) .env instead."
+            )
+
+        env_name = env_name or self.project
+        root = Path(project_root)
+        env_dir = root / ".azure" / env_name
+        env_file = env_dir / ".env"
+        if env_file.exists() and not overwrite:
+            raise BootstrapError(f"{env_file} already exists — pass overwrite=True to replace it.")
+
+        env_dir.mkdir(parents=True, exist_ok=True)
+        p = result.plan
+        values = {
+            "AZURE_ENV_NAME": env_name,
+            "AZURE_LOCATION": p.location,
+            "AZURE_SUBSCRIPTION_ID": p.subscription_id,
+            "AZURE_RESOURCE_GROUP": p.resource_group,
+            "AZURE_TENANT_ID": result.tenant_id or "",
+            "AZURE_CLIENT_ID": result.app_id or "",
+        }
+        env_file.write_text("\n".join(f"{k}={v}" for k, v in values.items()) + "\n")
+
+        if set_default:
+            config_path = root / ".azure" / "config.json"
+            config: dict[str, Any] = {}
+            if config_path.exists():
+                try:
+                    config = json.loads(config_path.read_text())
+                except json.JSONDecodeError:
+                    config = {}
+            if "defaultEnvironment" not in config:
+                config["defaultEnvironment"] = env_name
+                config_path.write_text(json.dumps(config, indent=2) + "\n")
+
+        _logger.info("Wrote azd environment '%s' to %s", env_name, env_dir)
+        return env_dir
 
 
 # --------------------------------------------------------------------------- #

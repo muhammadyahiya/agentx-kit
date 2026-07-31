@@ -32,7 +32,8 @@ It sits at the bottom of the "zero-to-prod" orchestration stack:
      passwordless, preferred path. No secret ever exists.
    - **`secret`** — a client secret for local dev, with an explicit expiry and a
      printed warning. Written straight to `.env`, never to a log line.
-6. **Writes** a `.env` your agent (or `azd`) can consume.
+6. **Writes** a `.env` your agent can consume — and, with `--azd-env`, an
+   `azd`-shaped `.azure/<name>/.env` too (see [azd integration](#azd-integration)).
 
 ## Install
 
@@ -87,6 +88,8 @@ agentx azure bootstrap-destroy claims-ai --app-object-id <id> --delete-rg
 | `--github-subject` | Full OIDC subject override, used verbatim (non-GitHub issuers / unusual claims). |
 | `--execute` | Actually provision. Omit for a plan-only dry run. |
 | `--env-out` | Where to write the identity `.env` (won't clobber without `--overwrite`). |
+| `--azd-env` | Also write `.azure/<name>/.env` for `azd` (federated mode only — see below). |
+| `--project-root` | Where `.azure/` goes for `--azd-env` (default: cwd). |
 | `--viz` | Also write an HTML dependency DAG of what was provisioned. |
 
 ### OIDC subject shapes
@@ -104,6 +107,45 @@ federated credential to trust it:
 Use `--github-subject` to pass a subject verbatim (e.g. a GitLab / non-GitHub
 issuer, or a claim shape not covered above).
 
+## azd integration
+
+`--azd-env <name>` writes the identity in the exact layout `azd env new`
+itself creates:
+
+```
+.azure/
+  config.json          # {"defaultEnvironment": "<name>"} — set only if unset
+  <name>/
+    .env                # AZURE_ENV_NAME, AZURE_LOCATION, AZURE_SUBSCRIPTION_ID,
+                         # AZURE_RESOURCE_GROUP, AZURE_TENANT_ID, AZURE_CLIENT_ID
+```
+
+`azd provision` / `azd up` picks this up without re-prompting for subscription
+or location, and a CI job authenticates as the bootstrapped identity
+non-interactively:
+
+```bash
+azd auth login --client-id $AZURE_CLIENT_ID \
+  --federated-credential-provider github --tenant-id $AZURE_TENANT_ID
+```
+
+```bash
+agentx azure bootstrap claims-ai \
+  --subscription $AZURE_SUBSCRIPTION_ID --github-repo my-org/claims-ai \
+  --execute --azd-env dev --project-root ./claims-ai-infra
+```
+
+**`--azd-env` refuses `--mode secret`** — azd's own guidance is that its `.env`
+files are plain text and must never hold secrets (they get shared, copied, and
+occasionally committed by accident). Use federated mode for anything azd will
+read; a secret-mode identity can still get a plain, non-azd `.env` via
+`--env-out` / `write_env()`.
+
+`defaultEnvironment` in `.azure/config.json` is only set if that key doesn't
+already exist, so bootstrapping a second environment (`staging`, `prod`, …)
+into the same project never silently switches which one `azd` treats as
+default.
+
 ## Python API
 
 ```python
@@ -118,6 +160,7 @@ boot.verify_login()                    # confirms `az login`
 plan = boot.plan()                     # guardrail-checked dry run, no side effects
 result = boot.run(execute=True)        # provision
 boot.write_env(result, ".env")         # secret (if any) goes here, never to a log
+boot.write_azd_env(result, "dev")      # .azure/dev/.env for `azd` (federated mode only)
 ```
 
 The Azure SDK clients and the Graph client are injectable, so `plan()`,

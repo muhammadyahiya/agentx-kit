@@ -154,6 +154,49 @@ def test_bootstrap_execute_runs_and_writes_env(tmp_path, monkeypatch):
     assert "client-123" in result.output
 
 
+def test_bootstrap_execute_with_azd_env(tmp_path, monkeypatch):
+    """--azd-env writes a real .azure/<name>/.env under --project-root."""
+    from agentx.azure import bootstrap as boot_mod
+
+    env_path = tmp_path / ".env"
+
+    class FakePlan:
+        credential_mode = "federated"
+        location = "eastus"
+        subscription_id = SUB
+        resource_group = "rg-claims-ai"
+
+    class FakeResult:
+        app_id = "client-123"
+        role_assignment_id = "/ra/1"
+        tenant_id = "tenant-9"
+        plan = FakePlan()
+
+    monkeypatch.setattr(boot_mod.IdentityBootstrap, "run", lambda self, execute=False: FakeResult())
+    monkeypatch.setattr(
+        boot_mod.IdentityBootstrap,
+        "write_env",
+        lambda self, result, path, overwrite=False: env_path,
+    )
+
+    result = runner.invoke(
+        azure_app,
+        ["bootstrap", "claims-ai", "-s", SUB, "--github-repo", "o/r",
+         "--execute", "--env-out", str(env_path),
+         "--azd-env", "dev", "--project-root", str(tmp_path)],
+    )
+    assert result.exit_code == 0, result.output
+    assert "azd environment" in result.output
+    assert "federated-credential-provider github" in result.output
+
+    azd_env_file = tmp_path / ".azure" / "dev" / ".env"
+    assert azd_env_file.exists()
+    text = azd_env_file.read_text()
+    assert "AZURE_ENV_NAME=dev" in text
+    assert "AZURE_CLIENT_ID=client-123" in text
+    assert "SECRET" not in text
+
+
 def test_whoami_reports_login(monkeypatch):
     from agentx.azure import bootstrap as boot_mod
 

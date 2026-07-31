@@ -177,9 +177,11 @@ def bootstrap(
     github_environment: str = typer.Option(None, "--github-environment", help="Environment name (with --github-entity environment)."),
     github_subject: str = typer.Option(None, "--github-subject", help="Full OIDC subject override (used verbatim; bypasses --github-entity)."),
     env_out: Path = typer.Option(Path(".env"), "--env-out", help="Where to write the identity .env (only with --execute)."),
+    azd_env: str = typer.Option(None, "--azd-env", help="Also write .azure/<name>/.env for `azd` (federated mode only)."),
+    project_root: Path = typer.Option(Path("."), "--project-root", help="Where to write .azure/ for --azd-env (default: cwd)."),
     viz: Path = typer.Option(None, "--viz", help="Also write an HTML DAG of what was provisioned (uses optimumai if installed)."),
     execute: bool = typer.Option(False, "--execute", help="Actually provision (needs `az login` + azure-bootstrap extra). Default: plan only."),
-    overwrite: bool = typer.Option(False, "--overwrite", help="Overwrite an existing .env."),
+    overwrite: bool = typer.Option(False, "--overwrite", help="Overwrite an existing .env / azd environment."),
 ) -> None:
     """Bootstrap a least-privilege Azure identity for PROJECT (plan-only unless --execute)."""
     from .bootstrap import BootstrapError, IdentityBootstrap
@@ -236,6 +238,19 @@ def bootstrap(
     console.print(f"[green]Wrote[/] identity env to {target}")
     if plan.credential_mode == "secret":
         console.print("[yellow]A client secret is in that .env — do not commit it; rotate before expiry.[/]")
+
+    if azd_env:
+        try:
+            azd_dir = boot.write_azd_env(result, azd_env, project_root=project_root, overwrite=overwrite)
+        except BootstrapError as exc:
+            console.print(f"[red]{exc}[/]")
+            raise typer.Exit(1)
+        console.print(f"[green]Wrote[/] azd environment to {azd_dir}")
+        console.print(
+            "[dim]CI auth:[/] azd auth login --client-id $AZURE_CLIENT_ID "
+            "--federated-credential-provider github --tenant-id $AZURE_TENANT_ID"
+        )
+
     if viz:
         from ._viz import render
 

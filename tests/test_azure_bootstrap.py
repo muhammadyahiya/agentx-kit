@@ -297,3 +297,67 @@ def test_write_env_refuses_to_clobber(tmp_path):
         boot.write_env(result, dest)
     boot.write_env(result, dest, overwrite=True)  # ok with overwrite
     assert "AZURE_CLIENT_ID" in dest.read_text()
+
+
+# --------------------------------------------------------------------------- #
+# write_azd_env
+# --------------------------------------------------------------------------- #
+def test_write_azd_env_layout_and_keys(tmp_path):
+    boot = make_boot()
+    result = boot.run(execute=True)
+    env_dir = boot.write_azd_env(result, "dev", project_root=tmp_path)
+
+    assert env_dir == tmp_path / ".azure" / "dev"
+    env_text = (env_dir / ".env").read_text()
+    assert "AZURE_ENV_NAME=dev" in env_text
+    assert "AZURE_LOCATION=eastus" in env_text
+    assert f"AZURE_SUBSCRIPTION_ID={SUB}" in env_text
+    assert "AZURE_RESOURCE_GROUP=rg-demo" in env_text
+    assert "AZURE_TENANT_ID=tenant-9" in env_text
+    assert "AZURE_CLIENT_ID=client-123" in env_text
+    # never a secret key, even accidentally
+    assert "SECRET" not in env_text
+
+    config = json.loads((tmp_path / ".azure" / "config.json").read_text())
+    assert config["defaultEnvironment"] == "dev"
+
+
+def test_write_azd_env_defaults_name_to_project(tmp_path):
+    boot = make_boot()
+    result = boot.run(execute=True)
+    env_dir = boot.write_azd_env(result, project_root=tmp_path)
+    assert env_dir == tmp_path / ".azure" / "demo"
+
+
+def test_write_azd_env_refuses_secret_mode(tmp_path):
+    boot = make_boot(credential_mode="secret", github_repo=None)
+    result = boot.run(execute=True)
+    with pytest.raises(BootstrapError, match="secret"):
+        boot.write_azd_env(result, "dev", project_root=tmp_path)
+    assert not (tmp_path / ".azure").exists()
+
+
+def test_write_azd_env_refuses_to_clobber(tmp_path):
+    boot = make_boot()
+    result = boot.run(execute=True)
+    boot.write_azd_env(result, "dev", project_root=tmp_path)
+    with pytest.raises(BootstrapError, match="already exists"):
+        boot.write_azd_env(result, "dev", project_root=tmp_path)
+    boot.write_azd_env(result, "dev", project_root=tmp_path, overwrite=True)  # ok
+
+
+def test_write_azd_env_preserves_existing_default(tmp_path):
+    boot = make_boot()
+    result = boot.run(execute=True)
+    boot.write_azd_env(result, "dev", project_root=tmp_path)
+    boot.write_azd_env(result, "staging", project_root=tmp_path)
+    config = json.loads((tmp_path / ".azure" / "config.json").read_text())
+    assert config["defaultEnvironment"] == "dev"  # untouched by the second write
+    assert (tmp_path / ".azure" / "staging" / ".env").exists()
+
+
+def test_write_azd_env_set_default_false_skips_config(tmp_path):
+    boot = make_boot()
+    result = boot.run(execute=True)
+    boot.write_azd_env(result, "dev", project_root=tmp_path, set_default=False)
+    assert not (tmp_path / ".azure" / "config.json").exists()
