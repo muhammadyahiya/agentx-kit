@@ -73,6 +73,47 @@ package is added as an extra (`checkpoint-sqlite` / `checkpoint-postgres`).
 > equivalent to `memory` after a pod restart — mount it on a persistent volume,
 > or use `postgres` for multi-instance deployments.
 
+## Human-in-the-loop approval gates
+
+`--hitl` pauses the graph before a tool call runs and waits for an explicit
+approve/deny, using LangGraph's `interrupt()` — the pause is persisted via the
+checkpointer above, so a durable backend (`--persistence sqlite`/`postgres`)
+means the process can even restart before a human responds.
+
+```bash
+agentx new --yes -n reviewed-bot --hitl --hitl-tools web_search --serve
+```
+
+- `--hitl-tools a,b` gates specific tool names; **blank (the default) gates
+  every tool call.**
+- Denied calls get a `ToolMessage` explaining why instead of running, so the
+  agent's next turn can respond to the denial rather than stalling.
+
+**Scope:** wired for a **single, non-deep LangGraph agent** today. Multi-agent
+workers and `--agent-mode deep` both run their tool loop inside their own
+`create_react_agent` sub-graph, which the top-level graph never sees a tool
+call from — gating there needs separate support, so `--hitl` with either is
+rejected up front (`ProjectSpec._validate_hitl`) rather than silently
+generating a flag that gates nothing.
+
+**Runtime contract** (`graph.py`):
+
+| Function | Behavior |
+|---|---|
+| `arun_text` / `run_text` | Returns `""` when a turn pauses for approval (instead of raising or hanging) |
+| `pending_approval(thread_id)` / `apending_approval` | The paused `{"tool", "args", "call_id"}`, or `None` — cheap, no re-invoke |
+| `resume_text(approved, reason="")` / `aresume_text` | Approve/deny and continue; returns `""` again if another gated call follows in the same turn |
+
+The generated REPL (`main.py`) prompts `approve? [y/N]` in a loop until the
+turn resolves. With `--serve`, `server.py` adds:
+
+- `POST /chat` — `ChatResponse.pending_approval` is set when the turn pauses
+- `GET /sessions/{id}/pending-approval` — poll without sending a message
+- `POST /sessions/{id}/approve` — `{"approved": bool, "reason": str}`, returns
+  the next `ChatResponse` (possibly pending again)
+- `GET /chat/stream` — the SSE stream simply ends on a pause (no error); check
+  `pending-approval` to tell "finished" apart from "paused"
+
 ## Sub-agents / swarm
 
 `--subagents` attaches delegate agents — each with its own tools / MCP / web search — to your

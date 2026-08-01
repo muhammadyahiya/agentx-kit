@@ -79,6 +79,15 @@ def validate_manifest(root: Path, manifest: dict) -> list[Finding]:
         persistence = features.get("persistence")
         if persistence is not None and persistence not in _VALID_PERSISTENCE:
             findings.append(Finding("warning", f"Unknown features.persistence {persistence!r} (expected one of {sorted(_VALID_PERSISTENCE)})"))
+        if features.get("hitl"):
+            agents = manifest.get("agents")
+            n_agents = len(agents) if isinstance(agents, list) else 0
+            if framework not in (None, "langgraph") or n_agents > 1 or agent_mode == "deep":
+                findings.append(Finding(
+                    "error",
+                    "features.hitl is set but only a single, non-deep LangGraph agent supports it "
+                    "(was agentx.json hand-edited?)",
+                ))
         findings.extend(_check_mcp_tools(features))
 
     extras = manifest.get("extras")

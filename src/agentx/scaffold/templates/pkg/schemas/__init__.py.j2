@@ -19,9 +19,29 @@ class ChatRequest(BaseModel):
     )
 
 
+{% if spec.hitl %}
+class PendingApproval(BaseModel):
+    """A gated tool call awaiting a human decision."""
+
+    tool: str
+    args: dict
+    call_id: str
+
+
+class ApprovalRequest(BaseModel):
+    """Body for ``POST /sessions/{id}/approve``."""
+
+    approved: bool
+    reason: str = ""
+
+
+{% endif %}
 class ChatResponse(BaseModel):
     reply: str
     session_id: str
+{% if spec.hitl %}
+    pending_approval: PendingApproval | None = None
+{% endif %}
 
 
 class SessionMessage(BaseModel):
@@ -54,4 +74,8 @@ __all__ = [
     "SessionHistory",
     "HealthComponent",
     "HealthResponse",
+{% if spec.hitl %}
+    "PendingApproval",
+    "ApprovalRequest",
+{% endif %}
 ]

@@ -11,6 +11,10 @@ Endpoints:
     GET    /chat/stream       — SSE stream of tokens
     GET    /sessions/{id}     — retrieve conversation history for a session
     DELETE /sessions/{id}     — clear a session
+{% if spec.hitl %}
+    GET    /sessions/{id}/pending-approval — the gated tool call awaiting a decision, or null
+    POST   /sessions/{id}/approve          — approve/deny it and continue the turn
+{% endif %}
 """
 from __future__ import annotations
 
@@ -32,6 +36,10 @@ from .schemas import (
     HealthResponse,
     SessionHistory,
     SessionMessage,
+{% if spec.hitl %}
+    ApprovalRequest,
+    PendingApproval,
+{% endif %}
 )
 
 load_dotenv()
@@ -47,7 +55,7 @@ from agentx.cache import enable_caching
 from .guardrails import guard_input, guard_output
 {% endif %}
 {% if spec.framework == 'langgraph' %}
-from .graph import arun_text, graph, stream_text
+from .graph import arun_text, graph, stream_text{% if spec.hitl %}, aresume_text, apending_approval{% endif %}
 {% else %}
 import asyncio
 
@@ -216,9 +224,22 @@ async def chat(body: ChatRequest) -> ChatResponse:
         logger.exception("chat invocation failed")
         raise HTTPException(status_code=500, detail=f"Agent error: {exc}") from exc
 {% if spec.guardrails %}
+{% if spec.hitl %}
+    if reply:  # "" means the turn paused for approval — nothing to guard yet.
+        reply = guard_output(reply).text
+{% else %}
     reply = guard_output(reply).text
 {% endif %}
+{% endif %}
+{% if spec.hitl %}
+    pending = await apending_approval(session_id)
+    return ChatResponse(
+        reply=reply, session_id=session_id,
+        pending_approval=PendingApproval(**pending) if pending else None,
+    )
+{% else %}
     return ChatResponse(reply=reply, session_id=session_id)
+{% endif %}
 
 
 @app.get("/chat/stream", tags=["chat"])
@@ -244,6 +265,14 @@ async def chat_stream(
             logger.exception("stream_text failed")
             # Structured error event (not a normal token) so clients can distinguish it.
             yield f"data: {json.dumps({'error': str(exc), 'session_id': sid})}\n\n"
+{% if spec.hitl %}
+        pending = await apending_approval(sid)
+        if pending:
+            # The stream ended with no error because a gated tool call paused
+            # the turn, not because it finished — tell the client so it can
+            # call POST /sessions/{id}/approve instead of treating this as done.
+            yield f"data: {json.dumps({'pending_approval': pending, 'session_id': sid})}\n\n"
+{% endif %}
         yield "data: [DONE]\n\n"
 
     return StreamingResponse(
@@ -283,6 +312,41 @@ async def get_session(
         if isinstance(content, str):
             messages.append(SessionMessage(role=role, content=content))
     return SessionHistory(session_id=session_id, messages=messages)
+{% endif %}
+
+{% if spec.hitl %}
+
+@app.get("/sessions/{session_id}/pending-approval", tags=["sessions"])
+async def get_pending_approval(
+    session_id: str = PathParam(..., max_length=128, description="Session id."),
+) -> PendingApproval | None:
+    """Return the gated tool call awaiting a decision for this session, or null."""
+    pending = await apending_approval(session_id)
+    return PendingApproval(**pending) if pending else None
+
+
+@app.post("/sessions/{session_id}/approve", response_model=ChatResponse, tags=["sessions"])
+async def approve_tool_call(
+    body: ApprovalRequest,
+    session_id: str = PathParam(..., max_length=128, description="Session id."),
+) -> ChatResponse:
+    """Approve or deny the pending gated tool call and continue the turn."""
+    if not await apending_approval(session_id):
+        raise HTTPException(status_code=409, detail="No pending approval for this session.")
+    try:
+        reply = await aresume_text(body.approved, body.reason, thread_id=session_id, raise_errors=True)
+    except Exception as exc:
+        logger.exception("resume failed")
+        raise HTTPException(status_code=500, detail=f"Agent error: {exc}") from exc
+{% if spec.guardrails %}
+    if reply:
+        reply = guard_output(reply).text
+{% endif %}
+    pending = await apending_approval(session_id)
+    return ChatResponse(
+        reply=reply, session_id=session_id,
+        pending_approval=PendingApproval(**pending) if pending else None,
+    )
 {% endif %}
 
 

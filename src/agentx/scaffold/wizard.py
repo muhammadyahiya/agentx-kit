@@ -184,6 +184,14 @@ def run_wizard(name: str | None = None) -> ProjectSpec | None:
     persistence = "memory"
     if framework == "langgraph":
         persistence = _select("Durable state (checkpointer):", _PERSISTENCE, "memory") or "memory"
+    # Human-in-the-loop tool approval: only wired for a single, non-deep
+    # LangGraph agent today — multi-agent workers and deep mode run their tool
+    # loop inside their own ReAct sub-graph (see ProjectSpec._validate_hitl).
+    hitl = False
+    if framework == "langgraph" and n_agents == 1 and agent_mode != "deep":
+        hitl = questionary.confirm(
+            "Pause for human approval before tool calls?", default=False
+        ).ask()
     use_mcp = questionary.confirm("Integrate MCP tools?", default=False).ask()
     mcp_tools: list[str] = []
     if use_mcp:
@@ -265,6 +273,7 @@ def run_wizard(name: str | None = None) -> ProjectSpec | None:
         embedding_provider=embedding_provider,
         memory=memory or "none",
         persistence=persistence or "memory",
+        hitl=bool(hitl),
         use_mcp=bool(use_mcp),
         mcp_tools=list(mcp_tools),
         use_skills=bool(use_skills),

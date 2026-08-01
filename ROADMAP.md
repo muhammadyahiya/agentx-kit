@@ -25,7 +25,7 @@ run; the graph imports without any provider dependency installed.
 - [ ] Structured-output mode wired by default (bind the generated `schemas/<agent>.py` via `with_structured_output`).
 
 **Agent capabilities**
-- [ ] First-class **human-in-the-loop** (LangGraph `interrupt`) + approval gates for tool calls.
+- [x] First-class **human-in-the-loop** (LangGraph `interrupt`) + approval gates for tool calls — `agentx new --hitl [--hitl-tools a,b]` (single, non-deep LangGraph agent today). See [durable state / HITL](docs/features/scaffolding.md).
 - [x] **Durable execution / persistence** backends (SQLite/Postgres checkpointer) as a scaffold option — `agentx new --persistence sqlite|postgres`; a `libs/checkpointer.py` factory replaces the inline `MemorySaver`. See [durable state](docs/features/scaffolding.md).
 - [ ] Richer **swarm** topologies (hierarchical teams, shared scratchpad/blackboard, hand-off protocol).
 - [ ] **Evaluation harness** upgrade: trajectory + tool-choice scoring, not just final-answer LLM-judge.

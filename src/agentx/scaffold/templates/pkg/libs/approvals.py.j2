@@ -1,0 +1,80 @@
+"""Human-in-the-loop tool gating for {{ spec.slug }}.
+
+``gated_tools_node`` replaces the plain ``ToolNode`` in the graph's tool step.
+Before executing a gated tool call it calls LangGraph's ``interrupt()``, which
+pauses the run and persists the paused state via the graph's checkpointer
+(see ``libs/checkpointer.py``) — the process can even restart before a human
+responds, as long as the checkpointer is durable (``--persistence sqlite`` or
+``postgres``; the default ``memory`` checkpointer still works within one live
+process). Resuming happens via ``graph.py``'s ``resume_text``/``aresume_text``,
+which sends ``Command(resume={"approved": bool, "reason": str})`` back in.
+
+Only tool calls whose name is in ``GATED_TOOLS`` are paused; an empty
+``GATED_TOOLS`` (the default — no ``--hitl-tools`` given) gates **every** tool
+call. Denied calls get a ``ToolMessage`` explaining the denial instead of
+running the tool, so the agent's next turn sees why and can respond
+accordingly rather than silently stalling.
+"""
+from __future__ import annotations
+
+from langchain_core.messages import ToolMessage
+from langgraph.types import interrupt
+
+from ..state import AgentState
+from ..utils.tools import get_tools
+
+#: Tool names requiring approval. Empty = every tool call is gated.
+GATED_TOOLS: frozenset[str] = frozenset({
+{% for t in spec.hitl_tools %}
+    "{{ t }}",
+{% endfor %}
+})
+
+
+def _tool_by_name(name: str):
+    for tool in get_tools():
+        if getattr(tool, "name", None) == name:
+            return tool
+    return None
+
+
+async def gated_tools_node(state: AgentState) -> dict:
+    """Execute (or deny) each tool call on the last AIMessage, gating as configured.
+
+    Each gated call triggers its own ``interrupt()`` — LangGraph replays this
+    node function on resume, replaying already-resolved interrupts from cache,
+    so multiple gated calls in one turn are approved/denied one at a time in
+    order, not all-or-nothing.
+    """
+    last = state["messages"][-1]
+    calls = getattr(last, "tool_calls", None) or []
+    outputs: list[ToolMessage] = []
+
+    for call in calls:
+        name, args, call_id = call["name"], call.get("args", {}), call["id"]
+
+        if not GATED_TOOLS or name in GATED_TOOLS:
+            decision = interrupt({"tool": name, "args": args, "call_id": call_id})
+            approved = isinstance(decision, dict) and bool(decision.get("approved"))
+            if not approved:
+                reason = decision.get("reason") if isinstance(decision, dict) else None
+                outputs.append(ToolMessage(
+                    content=f"Tool call denied by reviewer{f': {reason}' if reason else '.'}",
+                    tool_call_id=call_id, name=name,
+                ))
+                continue
+
+        tool = _tool_by_name(name)
+        if tool is None:
+            outputs.append(ToolMessage(content=f"Unknown tool: {name!r}", tool_call_id=call_id, name=name))
+            continue
+        try:
+            result = await tool.ainvoke(args)
+        except Exception as exc:  # noqa: BLE001 — surfaced to the agent, not raised.
+            result = f"Tool error: {exc}"
+        outputs.append(ToolMessage(content=str(result), tool_call_id=call_id, name=name))
+
+    return {"messages": outputs}
+
+
+__all__ = ["GATED_TOOLS", "gated_tools_node"]

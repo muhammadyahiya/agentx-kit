@@ -10,7 +10,7 @@ from .libs.logging_setup import setup_logging
 {% endif %}
 {% if spec.use_cache %}from agentx.cache import enable_caching
 {% endif %}
-{% if spec.framework == 'langgraph' %}from .graph import run_text
+{% if spec.framework == 'langgraph' %}from .graph import run_text{% if spec.hitl %}, pending_approval, resume_text{% endif %}
 {% else %}from .crew import run_text
 {% endif %}
 
@@ -38,6 +38,14 @@ def main() -> None:
         user = guard_input(user).text
 {% endif %}
         reply = run_text(user)
+{% if spec.hitl %}
+        pending = pending_approval()
+        while pending:
+            print(f"\n⏸  Approval required: {pending['tool']}({pending['args']})")
+            answer = input("approve? [y/N] > ").strip().lower()
+            reply = resume_text(answer == "y")
+            pending = pending_approval()
+{% endif %}
 {% if spec.guardrails %}
         reply = guard_output(reply).text
 {% endif %}
