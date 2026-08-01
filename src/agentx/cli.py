@@ -282,6 +282,54 @@ def validate(
 
 
 @app.command()
+def doctor(
+    project: Path = typer.Option(None, "--project", "-p", help="Project dir (default: cwd; auto-detects agentx.json)."),
+    json_output: bool = typer.Option(False, "--json", help="Print findings as JSON (for CI/tooling)."),
+) -> None:
+    """Diagnose your environment: uv, Python, provider keys, venv, Ollama, MCP npx.
+
+    Runs environment checks always, plus project-specific checks (provider
+    credentials, .venv, durable-state config) when an agentx.json is found.
+    Prints the one-line fix for each problem. Exits 1 if any error is found
+    (warnings alone still exit 0), mirroring `agentx validate`.
+    """
+    from .scaffold.doctor import run_doctor
+
+    report = run_doctor(project)
+
+    if json_output:
+        import json as _json
+
+        console.print_json(_json.dumps({
+            "ok": report.ok,
+            "errors": report.errors,
+            "warnings": report.warnings,
+            "findings": [
+                {"level": f.level, "check": f.check, "message": f.message, "fix": f.fix}
+                for f in report.findings
+            ],
+        }))
+        if not report.ok:
+            raise typer.Exit(1)
+        return
+
+    _icon = {"ok": "[green]✓[/]", "warning": "[yellow]![/]", "error": "[red]✗[/]"}
+    table = Table(title="agentx doctor", show_lines=False)
+    table.add_column("", no_wrap=True)
+    table.add_column("check", style="cyan", no_wrap=True)
+    table.add_column("result", overflow="fold")
+    for f in report.findings:
+        detail = f.message
+        if f.fix:
+            detail += f"\n[dim]→ {f.fix}[/]"
+        table.add_row(_icon.get(f.level, "?"), f.check, detail)
+    console.print(table)
+    console.print(f"\n{report.errors} error(s), {report.warnings} warning(s).")
+    if not report.ok:
+        raise typer.Exit(1)
+
+
+@app.command()
 def upgrade(
     project: Path = typer.Option(None, "--project", "-p", help="Project dir (auto-detects agentx.json)."),
     apply: bool = typer.Option(False, "--apply", help="Write the changes (default: dry-run, only shows the plan)."),

@@ -21,7 +21,7 @@ run; the graph imports without any provider dependency installed.
 
 **Reliability & DX**
 - [ ] Golden end-to-end test matrix in CI (generate → `uv sync` → smoke-run) per framework/feature combo, gated on a tiny local model.
-- [ ] `agentx doctor` — diagnose env (provider keys, `uv`, Ollama, MCP `npx`) and print fixes.
+- [x] `agentx doctor` — diagnose env (provider keys, `uv`, Ollama, MCP `npx`) and print fixes. See [docs/cli/doctor.md](docs/cli/doctor.md).
 - [ ] Structured-output mode wired by default (bind the generated `schemas/<agent>.py` via `with_structured_output`).
 
 **Agent capabilities**

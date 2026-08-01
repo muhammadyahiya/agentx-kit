@@ -16,6 +16,7 @@ Commands:
   mcp        Run AgentX-Kit as an MCP server (connector for Claude / Copilot / Codex).
   graph      Show the structure and agent flow of a generated project.
   validate   Validate a generated project's agentx.json for structural correctness.
+  doctor     Diagnose your environment (uv, Python, provider keys, venv, Ollama, MCP npx).
   upgrade    Re-run the current agentx-kit's templates over an existing project.
   flow       Show a Python file's — or a whole project's — function-call flow as a DAG.
   new        Scaffold a new agentic project (interactive by default).
@@ -33,6 +34,7 @@ full flag reference and example usage:
 | [`agentx new`](new.md) | Scaffold a new agentic project |
 | [`agentx graph`](graph.md) | Visualize a generated project's structure |
 | [`agentx validate`](validate.md) | Structural sanity-check on `agentx.json` |
+| [`agentx doctor`](doctor.md) | Diagnose the environment (uv, Python, keys, venv, Ollama, npx) |
 | [`agentx upgrade`](upgrade.md) | Re-apply the latest templates to an existing project |
 | [`agentx flow`](flow.md) | Function-call DAG for a file or whole project |
 | [`agentx rag`](rag.md) | Manage a project's RAG knowledge base |
