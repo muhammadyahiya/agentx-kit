@@ -229,6 +229,8 @@ def _conditional_files(spec: ProjectSpec) -> list[tuple[str, str]]:
         plan.append(("skills_seed.json.j2", "data/skills/star-method.json"))
     if spec.observability:
         plan.append(("pkg/observability.py.j2", "src/{pkg}/observability.py"))
+    if spec.hitl:
+        plan.append(("pkg/libs/approvals.py.j2", "src/{pkg}/libs/approvals.py"))
     if spec.guardrails:
         plan.append(("pkg/guardrails.py.j2", "src/{pkg}/guardrails.py"))
     if spec.serve:
@@ -352,6 +354,8 @@ def _write_manifest(target: Path, spec: ProjectSpec) -> Path:
             "embedding_provider": spec.embedding_provider if spec.use_rag else None,
             "agent_mode": spec.agent_mode,
             "persistence": spec.persistence,
+            "hitl": spec.hitl,
+            "hitl_tools": spec.hitl_tools if spec.hitl else [],
             "deep_planning": spec.deep_planning if spec.agent_mode == "deep" else None,
             "deep_filesystem": spec.deep_filesystem if spec.agent_mode == "deep" else None,
             "deep_reflection": spec.deep_reflection if spec.agent_mode == "deep" else None,

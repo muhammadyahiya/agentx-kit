@@ -28,13 +28,27 @@ from langgraph.prebuilt import ToolNode, tools_condition
 
 from .nodes import call_model
 from .utils.tools import get_tools
+{% if spec.hitl %}
+from .libs.approvals import gated_tools_node
+{% endif %}
 
 
 def build_graph():
-    """ReAct agent graph: agent ⇄ tools loop, with checkpointed memory."""
+    """ReAct agent graph: agent ⇄ tools loop, with checkpointed memory.
+{% if spec.hitl %}
+
+    The tools step is gated: `libs/approvals.gated_tools_node` pauses on a
+    gated tool call and waits for `resume_text`/`aresume_text` to approve or
+    deny it (see the module docstring below).
+{% endif %}
+    """
     builder = StateGraph(AgentState)
     builder.add_node("agent", call_model)
+{% if spec.hitl %}
+    builder.add_node("tools", gated_tools_node)
+{% else %}
     builder.add_node("tools", ToolNode(list(get_tools())))
+{% endif %}
     builder.add_edge(START, "agent")
     builder.add_conditional_edges("agent", tools_condition)
     builder.add_edge("tools", "agent")
@@ -118,6 +132,12 @@ async def arun_text(message: str, thread_id: str = "default", *, raise_errors: b
 
     Pass a unique ``thread_id`` per user/session. ``raise_errors=True`` re-raises
     so the API server can surface failures as HTTP 500.
+{% if spec.hitl %}
+
+    If the turn pauses on a gated tool call, this returns ``""`` — call
+    ``pending_approval(thread_id)`` for the tool/args awaiting a decision, then
+    ``resume_text``/``aresume_text`` to approve or deny it and continue.
+{% endif %}
     """
     try:
         result = await graph.ainvoke(
@@ -128,8 +148,63 @@ async def arun_text(message: str, thread_id: str = "default", *, raise_errors: b
         if raise_errors:
             raise
         return f"Sorry, something went wrong: {exc}"
+{% if spec.hitl %}
+    if result.get("__interrupt__"):
+        return ""
+{% endif %}
     messages = result.get("messages", [])
     return getattr(messages[-1], "content", "") if messages else ""
+{% if spec.hitl %}
+
+
+async def apending_approval(thread_id: str = "default") -> dict | None:
+    """Return the pending gated-tool-call payload for ``thread_id``, or ``None``.
+
+    Cheap — reads the checkpointed state, does not invoke the graph. The payload
+    is ``{"tool": str, "args": dict, "call_id": str}`` (see ``libs/approvals.py``).
+    """
+    state = await graph.aget_state(_config(thread_id))
+    for task in state.tasks:
+        if task.interrupts:
+            return task.interrupts[0].value
+    return None
+
+
+def pending_approval(thread_id: str = "default") -> dict | None:
+    """Sync wrapper for CLI / REPL use. Do NOT call from an async context."""
+    return _sync_loop().run_until_complete(apending_approval(thread_id))
+
+
+async def aresume_text(
+    approved: bool, reason: str = "", thread_id: str = "default", *, raise_errors: bool = False
+) -> str:
+    """Approve or deny the pending gated tool call and continue the turn.
+
+    Returns ``""`` again if another gated call needs a decision in the same
+    turn (check ``pending_approval`` and call this again), else the agent's
+    reply — same contract as ``arun_text``.
+    """
+    from langgraph.types import Command
+
+    try:
+        result = await graph.ainvoke(
+            Command(resume={"approved": approved, "reason": reason}), config=_config(thread_id)
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("graph resume failed")
+        if raise_errors:
+            raise
+        return f"Sorry, something went wrong: {exc}"
+    if result.get("__interrupt__"):
+        return ""
+    messages = result.get("messages", [])
+    return getattr(messages[-1], "content", "") if messages else ""
+
+
+def resume_text(approved: bool, reason: str = "", thread_id: str = "default") -> str:
+    """Sync wrapper for CLI / REPL use. Do NOT call from an async context."""
+    return _sync_loop().run_until_complete(aresume_text(approved, reason, thread_id))
+{% endif %}
 
 
 _loop: asyncio.AbstractEventLoop | None = None
@@ -154,6 +229,12 @@ async def stream_text(message: str, thread_id: str = "default", *, raise_errors:
     Only assistant (AI) tokens are streamed — tool call/result messages and the
     supervisor's routing tokens are filtered out so internal tool chatter (e.g.
     file-access errors) never leaks into the user-facing stream.
+{% if spec.hitl %}
+
+    If the turn pauses on a gated tool call, the stream simply ends (LangGraph
+    raises no error) — check ``pending_approval(thread_id)`` after the stream
+    completes to tell "finished" apart from "paused for approval".
+{% endif %}
     """
     from langchain_core.messages import AIMessage, AIMessageChunk
 

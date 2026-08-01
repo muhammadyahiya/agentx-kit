@@ -70,6 +70,15 @@ class ProjectSpec(BaseModel):
     # Durable state: which LangGraph checkpointer the generated graph compiles with.
     # CrewAI has no checkpointer concept, so this only affects LangGraph projects.
     persistence: PersistenceBackend = "memory"
+    # Human-in-the-loop: pause before executing a gated tool call and wait for an
+    # explicit approve/deny (LangGraph `interrupt`). Scoped to the single-agent,
+    # non-deep graph today (see `_validate_hitl`) — the ReAct sub-agent used by
+    # multi-agent workers and deep-agent mode runs its tool loop as an internal
+    # black-box sub-graph, so gating individual tool calls there needs separate,
+    # dedicated support rather than this same wiring.
+    hitl: bool = False
+    # Tool names requiring approval; empty (the default) gates every tool call.
+    hitl_tools: list[str] = Field(default_factory=list)
     # ----- deep agent mode (agent_mode == "deep") -----
     deep_planning: bool = True      # give the agent a write_todos planning tool
     deep_filesystem: bool = True    # give the agent sandboxed read/write/edit/list file tools
@@ -198,5 +207,33 @@ class ProjectSpec(BaseModel):
                 f"agent names must be unique after normalization; these collide: {dupes}. "
                 "Rename the agents (e.g. 'Research Bot' and 'research-bot' both become "
                 "'research_bot')."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_hitl(self) -> "ProjectSpec":
+        """Restrict ``hitl`` to where it can be wired correctly today.
+
+        The gate wraps the top-level ``ToolNode`` in the single-agent, non-deep
+        graph (see ``libs/approvals.py.j2``). Multi-agent workers and deep-agent
+        mode run their tool-calling loop inside a nested ``create_react_agent``
+        sub-graph that this repo's graph never sees a tool call from directly —
+        gating there needs dedicated support, not this same wiring, so reject it
+        up front rather than silently generating a `--hitl` flag that gates
+        nothing.
+        """
+        if not self.hitl:
+            return self
+        if self.framework != "langgraph":
+            raise ValueError("--hitl needs framework='langgraph' (CrewAI has no interrupt/checkpointer concept)")
+        if self.multi_agent:
+            raise ValueError(
+                "--hitl only supports a single agent today — each multi-agent worker runs its "
+                "tool loop inside its own ReAct sub-graph, which this graph can't gate per call."
+            )
+        if self.agent_mode == "deep":
+            raise ValueError(
+                "--hitl doesn't support agent_mode='deep' yet — the deep agent runs its tool "
+                "loop inside its own ReAct sub-graph, same limitation as multi-agent workers."
             )
         return self
