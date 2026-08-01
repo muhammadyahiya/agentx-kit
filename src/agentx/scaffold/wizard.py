@@ -45,6 +45,11 @@ _MEMORY = [
     ("Long-term (persistent JSONL)", "long"),
     ("Both", "both"),
 ]
+_PERSISTENCE = [
+    ("Memory    — in-process, lost on restart (dev default)", "memory"),
+    ("SQLite    — a local file, survives restarts (single instance)", "sqlite"),
+    ("Postgres  — production: horizontal scale + crash recovery", "postgres"),
+]
 _MCP_TOOLS = [
     # (label, value, checked-by-default)
     ("Web search  — DuckDuckGo search + safe URL fetch", "web_search", True),
@@ -175,6 +180,10 @@ def run_wizard(name: str | None = None) -> ProjectSpec | None:
                 style="dim",
             )
     memory = _select("Agent memory:", _MEMORY, "none")
+    # Durable checkpointer is a LangGraph concept (CrewAI has no equivalent).
+    persistence = "memory"
+    if framework == "langgraph":
+        persistence = _select("Durable state (checkpointer):", _PERSISTENCE, "memory") or "memory"
     use_mcp = questionary.confirm("Integrate MCP tools?", default=False).ask()
     mcp_tools: list[str] = []
     if use_mcp:
@@ -255,6 +264,7 @@ def run_wizard(name: str | None = None) -> ProjectSpec | None:
         vector_store=vector_store,
         embedding_provider=embedding_provider,
         memory=memory or "none",
+        persistence=persistence or "memory",
         use_mcp=bool(use_mcp),
         mcp_tools=list(mcp_tools),
         use_skills=bool(use_skills),

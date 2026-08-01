@@ -20,6 +20,14 @@ class Settings(BaseSettings):
     provider: str = "{{ spec.provider }}"
     model: str = "{{ model }}"
     temperature: float = 0.3
+{% if spec.framework == "langgraph" and spec.persistence == "sqlite" %}
+    # Path to the SQLite checkpoint DB (AGENTX_CHECKPOINT_DB). Relative paths are
+    # resolved against the project root so it doesn't depend on the working dir.
+    checkpoint_db: str = str(PROJECT_ROOT / "checkpoints.sqlite")
+{% elif spec.framework == "langgraph" and spec.persistence == "postgres" %}
+    # Postgres connection string for the checkpointer (AGENTX_CHECKPOINT_POSTGRES_URL).
+    checkpoint_postgres_url: str = "postgresql://postgres:postgres@localhost:5432/postgres"
+{% endif %}
 {% if spec.observability %}
     telemetry: bool = True
 {% endif %}

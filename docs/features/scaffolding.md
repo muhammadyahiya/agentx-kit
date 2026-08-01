@@ -48,6 +48,31 @@ With 2+ agents (LangGraph), choose how they connect via `--orchestration`:
 agentx new --yes -n research-team --agents 3 --orchestration supervisor
 ```
 
+## Durable state (checkpointer)
+
+By default a LangGraph project checkpoints conversation state in-process
+(`MemorySaver`) — fast, but **state is lost on restart**. `--persistence`
+swaps in a durable backend so a `thread_id` resumes across restarts (and the
+generated `server.py` session/history endpoints become meaningful):
+
+- **memory** (default) — in-process; development only.
+- **sqlite** — a local `SqliteSaver` file (`AGENTX_CHECKPOINT_DB`); survives
+  restarts on a single instance.
+- **postgres** — a `PostgresSaver` (`AGENTX_CHECKPOINT_POSTGRES_URL`); production:
+  multiple instances share one thread store, with crash recovery.
+
+```bash
+agentx new --yes -n durable-bot --persistence sqlite --serve
+```
+
+All backends are produced by a single `libs/checkpointer.py` factory
+(`get_checkpointer()`), so the choice lives in one place. The matching saver
+package is added as an extra (`checkpoint-sqlite` / `checkpoint-postgres`).
+
+> **Containers:** a SQLite file on an ephemeral container filesystem is
+> equivalent to `memory` after a pod restart — mount it on a persistent volume,
+> or use `postgres` for multi-instance deployments.
+
 ## Sub-agents / swarm
 
 `--subagents` attaches delegate agents — each with its own tools / MCP / web search — to your
