@@ -3,7 +3,7 @@
   "displayName": "AgentX Kit",
   "description": "Scaffold, visualize, and run AgentX agentic projects (LangGraph / CrewAI) from VS Code — multi-agent orchestration, sub-agents, voice, and the Claw assistant.",
   "version": "0.2.0",
-  "publisher": "optimumai",
+  "publisher": "OptimumAi",
   "license": "MIT",
   "repository": {
     "type": "git",

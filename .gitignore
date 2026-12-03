@@ -17,3 +17,4 @@ data/
 chroma/
 .chroma/
 site/
+*.vsix

@@ -6,6 +6,7 @@ Per-version notes for notable releases. See the full history on
 
 | Version | Highlights |
 |---|---|
+| [v1.5.0](1.5.0.md) | Loop Engineering, GraphRAG, tool toolkit, azure bootstrap, durable persistence, HITL, `agentx doctor` |
 | [v1.4.0](1.4.0.md) | `agentx.azure` — Azure AI platform layer (wrappers, templates, CLI) + repo CI |
 | [v1.1.0](1.1.0.md) | Flow viewer edit-in-place + full documentation site |
 | [v1.0.0](1.0.0.md) | Architecture cleanup + full roadmap feature set |

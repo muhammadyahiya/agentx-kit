@@ -29,4 +29,14 @@ cd integrations/vscode-agentx
 # or package with: npx @vscode/vsce package
 ```
 
+## Publish (Marketplace)
+
+Publisher: **OptimumAi** (extension id `OptimumAi.agentx-kit`).
+
+```bash
+cd integrations/vscode-agentx
+npx @vscode/vsce publish -p "$VSCE_PAT"
+# or: npx ovsx publish -p "$OVSX_PAT"   # Open VSX
+```
+
 No build step — the extension is plain CommonJS (`extension.js`).
